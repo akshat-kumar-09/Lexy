@@ -9,37 +9,55 @@ import {
   chartBodyRadii,
   constellationLines,
   hashString,
-  layoutOrbs,
   orbBackground,
-  orbitThrough,
   skyWords,
   type OrbId,
   type OrbState,
   type Point,
 } from "@/lib/orbs";
+import {
+  ORBIT_PERIOD,
+  beltsFor,
+  labelLines,
+  orbitPoint,
+  orreryRadius,
+  orreryTime,
+  planOrbits,
+  planetFootprint,
+  sunFootprint,
+  type Belts,
+  type NameStyle,
+  type OrbitPlan,
+} from "@/lib/orbits";
 import { dismissSetupHint, isSetupHintDismissed } from "@/lib/setupStorage";
 import { useLexicon, useOrbUsage, useTasteGridBatch } from "@/lib/store";
 import type { LexiconWord } from "@/lib/types";
 import { motion, useReducedMotion } from "framer-motion";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-type Circle = Point & { r: number };
-type PlacedOrb = OrbState & Circle;
+type PlacedOrb = OrbState & {
+  r: number;
+  /** Its place on the orbit, or -1 for the sun. */
+  slot: number;
+  /** Its name, line by line. */
+  lines: string[];
+};
 type Bloom = PlacedOrb & { vx: number; vy: number };
+
+const TAU = Math.PI * 2;
 
 /** Gold ink for the chart's lines, stars and lettering. */
 const INK = "#A8875C";
+/** Umber for the little rocks between the letters. */
+const ROCK = "#7A6448";
 
 /** The sun is never drawn smaller than this share — it's what everything circles. */
 const SUN_MIN_WEIGHT = 1.3;
 
-/**
- * Where each planet was the last time Home was on screen. Coming back, planets start
- * there and swell or shrink to their new size — you see your habits take shape.
- */
-const lastPlaced: Partial<Record<OrbId, Circle>> = {};
+/** Each body's size the last time Home was on screen — coming back, it swells or shrinks from there. */
+const lastSize: Partial<Record<OrbId, number>> = {};
 
 /** Ticks every few minutes so morning/evening logic keeps up with an open tab. */
 function useClock(intervalMs = 5 * 60_000) {
@@ -52,15 +70,22 @@ function useClock(intervalMs = 5 * 60_000) {
   return now;
 }
 
+/** An element's size, and where it sits inside its positioned parent. */
 function useElementSize<T extends HTMLElement>() {
   const ref = useRef<T>(null);
-  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  const [size, setSize] = useState<{ w: number; h: number; x: number; y: number } | null>(null);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     const ro = new ResizeObserver(([entry]) => {
       const { width, height } = entry.contentRect;
-      setSize((s) => (s && Math.abs(s.w - width) < 1 && Math.abs(s.h - height) < 1 ? s : { w: width, h: height }));
+      const x = el.offsetLeft;
+      const y = el.offsetTop;
+      setSize((s) =>
+        s && Math.abs(s.w - width) < 1 && Math.abs(s.h - height) < 1 && s.x === x && s.y === y
+          ? s
+          : { w: width, h: height, x, y }
+      );
     });
     ro.observe(el);
     return () => ro.disconnect();
@@ -68,11 +93,93 @@ function useElementSize<T extends HTMLElement>() {
   return [ref, size] as const;
 }
 
+/** Calls `frame` with the time, about `fps` times a second, while `active`. */
+function useFrameLoop(active: boolean, fps: number, frame: (nowMs: number) => void) {
+  const latest = useRef(frame);
+  useLayoutEffect(() => {
+    latest.current = frame;
+  });
+  useEffect(() => {
+    if (!active) return;
+    let id = 0;
+    let last = -Infinity;
+    const every = 1000 / fps - 4;
+    const loop = (ts: number) => {
+      id = requestAnimationFrame(loop);
+      if (ts - last < every) return;
+      last = ts;
+      latest.current(Date.now());
+    };
+    id = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(id);
+  }, [active, fps]);
+}
+
+/** How a planet's name is set beneath it. */
+function nameStyle(roomy: boolean): NameStyle {
+  return { size: roomy ? 15 : 13.5, maxW: roomy ? 150 : 96, lineSize: 11, withLine: roomy };
+}
+
+/**
+ * Every body's size and place on the orbit. With room to spare each planet carries its line
+ * beneath its name — unless that would crowd the orbit, when the names stand alone.
+ */
+function chartLayout(orbs: OrbState[], w: number, h: number, ringed: OrbId) {
+  const sunAt = orbs.findIndex((o) => o.id === SUN);
+  const full = chartBodyRadii(
+    orbs.map((o) => (o.id === SUN ? Math.max(SUN_MIN_WEIGHT, o.weight) : o.weight)),
+    w,
+    h,
+    sunAt
+  );
+  const short = Math.min(w, h);
+  const radius = (i: number, scale: number) => orreryRadius(full[i], i === sunAt, short, scale);
+  const planets = orbs.map((o, i) => ({ o, i })).filter(({ o }) => o.id !== SUN);
+  const plan = (roomy: boolean) => {
+    const name = nameStyle(roomy);
+    const lines = planets.map(({ o }) => labelLines(o.def.label, !roomy));
+    return planOrbits(w, h, planets.length, (scale) => ({
+      sun: sunFootprint(radius(sunAt, scale)),
+      planets: planets.map(({ o, i }, k) => planetFootprint(radius(i, scale), lines[k], name, o.id === ringed)),
+    }));
+  };
+  let roomy = short >= 600;
+  let chosen = plan(roomy);
+  if (roomy && (!chosen.clear || chosen.scale < 0.8)) {
+    const compact = plan(false);
+    if (compact.clear && compact.scale > chosen.scale) {
+      chosen = compact;
+      roomy = false;
+    }
+  }
+  const placed: PlacedOrb[] = orbs.map((o, i) => ({
+    ...o,
+    r: radius(i, chosen.scale),
+    slot: planets.findIndex((p) => p.i === i),
+    lines: labelLines(o.def.label, !roomy),
+  }));
+  return { plan: chosen, roomy, placed, belts: beltsFor(chosen) };
+}
+
+function mix(a: Point, b: Point, k: number): Point {
+  return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k };
+}
+
+/** Each planet is lit from the sun: the highlight leans toward it, the far side falls into shadow. */
+function lightFrom(el: HTMLElement, p: Point, sun: Point) {
+  const a = Math.atan2(sun.y - p.y, sun.x - p.x);
+  el.style.setProperty("--lx", `${(50 + Math.cos(a) * 22).toFixed(1)}%`);
+  el.style.setProperty("--ly", `${(50 + Math.sin(a) * 22).toFixed(1)}%`);
+  const away = ((Math.atan2(-Math.sin(a), -Math.cos(a)) * 180) / Math.PI + 90 + 360) % 360;
+  el.style.setProperty("--away", `${away.toFixed(1)}deg`);
+}
+
 /**
  * Home: Lexy's universe, drawn like an old celestial chart on parchment. Your own words are
- * the sun at the centre; every way of growing your language is a planet on its orbit, sized
- * by how you use it (see lib/orbs.ts), with a moon for each word you've kept there. Your kept
- * words are the stars, joined into constellations. Tapping a planet lands you on it.
+ * the sun at the centre; every way of growing your language is a planet revolving around it,
+ * sized by how you use it (see lib/orbs.ts), with a moon for each word you've kept there.
+ * Belts of letters drift between and beyond them, and your kept words are the stars, joined
+ * into constellations. Tapping a planet lands you on it.
  */
 export function OrbHome() {
   const words = useLexicon((s) => s.words);
@@ -84,7 +191,7 @@ export function OrbHome() {
   const [rootRef, rootSize] = useElementSize<HTMLDivElement>();
   const [fieldRef, size] = useElementSize<HTMLDivElement>();
   const router = useRouter();
-  const reduceMotion = useReducedMotion();
+  const still = useReducedMotion() ?? false;
   const [bloom, setBloom] = useState<Bloom | null>(null);
   const [showTour, setShowTour] = useState(false);
 
@@ -106,9 +213,6 @@ export function OrbHome() {
     [now, words, metaphorHistory, scribbles, visits, grid]
   );
 
-  /** On a phone the names stand alone; with more room, each carries its line beneath. */
-  const roomy = size != null && Math.min(size.w, size.h) >= 600;
-
   /** The planet you spend the most time on wears a ring; until there is one, Deep Dive does. */
   const ringed = useMemo<OrbId>(() => {
     const planets = (orbs ?? []).filter((o) => o.id !== SUN);
@@ -116,34 +220,80 @@ export function OrbHome() {
     return top && top.usage > 0 ? top.id : "dive";
   }, [orbs]);
 
-  const placed = useMemo<PlacedOrb[] | null>(() => {
-    if (!orbs || !size || size.w < 80 || size.h < 80) return null;
-    const sunAt = orbs.findIndex((o) => o.id === SUN);
-    const bodies = chartBodyRadii(
-      orbs.map((o) => (o.id === SUN ? Math.max(SUN_MIN_WEIGHT, o.weight) : o.weight)),
-      size.w,
-      size.h,
-      sunAt
-    );
-    // Each body keeps clear room for everything drawn with it: rays, rings, moons and its name.
-    const reach = orbs.map((o, i) =>
-      o.id === SUN ? bodies[i] * 1.32 : planetReach(o, bodies[i], o.id === ringed, roomy)
-    );
-    const seed = orbs.map((o) => lastPlaced[o.id]);
-    const { positions, radii: fitted } = layoutOrbs(reach, size.w, size.h, seed, sunAt);
-    return orbs.map((o, i) => ({
-      ...o,
-      x: positions[i].x,
-      y: positions[i].y,
-      r: bodies[i] * (fitted[i] / reach[i]),
-    }));
-  }, [orbs, size, ringed, roomy]);
+  const layout = useMemo(
+    () => (!orbs || !size || size.w < 80 || size.h < 80 ? null : chartLayout(orbs, size.w, size.h, ringed)),
+    [orbs, size, ringed]
+  );
 
   useEffect(() => {
-    if (placed) for (const p of placed) lastPlaced[p.id] = { x: p.x, y: p.y, r: p.r };
-  }, [placed]);
+    if (layout) for (const p of layout.placed) lastSize[p.id] = p.r;
+  }, [layout]);
 
-  const sun = placed?.find((p) => p.id === SUN) ?? null;
+  // ── The orrery: one loop moves every planet along the orbit ──
+  const bodies = useRef(new Map<OrbId, HTMLDivElement>());
+  const live = useRef(new Map<OrbId, Point>());
+  /** The plan the planets are on — and, for a moment after it changes, the one they're leaving. */
+  const flight = useRef<{ plan: OrbitPlan; from: OrbitPlan | null; since: number } | null>(null);
+  const litAt = useRef(0);
+
+  const register = useCallback((id: OrbId, el: HTMLDivElement | null) => {
+    if (el) bodies.current.set(id, el);
+    else bodies.current.delete(id);
+  }, []);
+
+  function place(nowMs: number) {
+    const f = flight.current;
+    if (!f || !layout) return;
+    const t = still ? 0 : orreryTime(nowMs);
+    const k = f.from ? Math.min(1, (nowMs - f.since) / 900) : 1;
+    const ease = 1 - Math.pow(1 - k, 3);
+    const from = k < 1 ? f.from : null;
+    if (k >= 1) f.from = null;
+    // Light swings slowly as a planet travels, so it needn't be redrawn every frame.
+    const relight = nowMs - litAt.current >= 180;
+    if (relight) litAt.current = nowMs;
+    const sun = from ? mix(from.sun, f.plan.sun, ease) : f.plan.sun;
+    for (const o of layout.placed) {
+      let p = sun;
+      if (o.slot >= 0) {
+        const to = orbitPoint(f.plan, o.slot, t);
+        p = from && o.slot < from.starts.length ? mix(orbitPoint(from, o.slot, t), to, ease) : to;
+      }
+      live.current.set(o.id, p);
+      const el = bodies.current.get(o.id);
+      if (!el) continue;
+      el.style.transform = `translate3d(${p.x.toFixed(2)}px, ${p.y.toFixed(2)}px, 0)`;
+      if (o.slot >= 0 && (relight || !el.dataset.lit)) {
+        el.dataset.lit = "1";
+        lightFrom(el, p, sun);
+      }
+    }
+  }
+
+  // Put every body in place before the first paint, and glide to a new orbit when it changes.
+  useLayoutEffect(() => {
+    if (!layout) return;
+    const prev = flight.current;
+    flight.current = { plan: layout.plan, from: prev && prev.plan !== layout.plan ? prev.plan : null, since: Date.now() };
+    place(Date.now());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [layout, still]);
+
+  useFrameLoop(Boolean(layout) && !still, 30, place);
+
+  const asteroidSky = useMemo<AsteroidSky | null>(
+    () =>
+      layout && size
+        ? {
+            cx: size.x + layout.plan.sun.x,
+            cy: size.y + layout.plan.sun.y,
+            rx: layout.plan.rx,
+            ry: layout.plan.ry,
+            belts: layout.belts,
+          }
+        : null,
+    [layout, size]
+  );
 
   const sky = useMemo(() => skyWords(words), [words]);
   const favourites = useMemo(
@@ -161,11 +311,13 @@ export function OrbHome() {
     e.preventDefault();
     if (bloom) return;
     const rect = fieldRef.current?.getBoundingClientRect();
-    if (reduceMotion || !rect) {
+    const at = live.current.get(orb.id);
+    if (still || !rect || !at) {
       router.push(orb.def.href);
       return;
     }
-    setBloom({ ...orb, vx: rect.left + orb.x, vy: rect.top + orb.y });
+    // Bloom from where the planet is right now, on its way round.
+    setBloom({ ...orb, vx: rect.left + at.x, vy: rect.top + at.y });
   }
 
   return (
@@ -177,6 +329,7 @@ export function OrbHome() {
     >
       <div aria-hidden className="lexy-paper pointer-events-none absolute inset-0 opacity-[0.06] mix-blend-multiply" />
       {rootSize && <StarChart words={sky} lexicon={words} w={rootSize.w} h={rootSize.h} />}
+      {rootSize && <Asteroids w={rootSize.w} h={rootSize.h} sky={asteroidSky} still={still} />}
       <ChartFrame />
 
       <header className="relative z-10 flex items-start justify-between gap-4 px-6 pt-[calc(1.1rem+env(safe-area-inset-top))] sm:px-9 sm:pt-8">
@@ -196,18 +349,19 @@ export function OrbHome() {
       </header>
 
       <nav ref={fieldRef} aria-label="Lexy's planets — ways to grow your language" className="relative z-10 min-h-[24rem] flex-1">
-        {placed && sun && size && <Orbits planets={placed} sun={sun} w={size.w} h={size.h} />}
-        {placed?.map((o, i) => (
+        {layout && size && <Orbits plan={layout.plan} belts={layout.belts} w={size.w} h={size.h} />}
+        {layout?.placed.map((o, i) => (
           <Planet
             key={o.id}
             orb={o}
             index={i}
-            sun={o.id === SUN ? null : sun}
-            roomy={roomy}
+            isSun={o.id === SUN}
+            roomy={layout.roomy}
             ringed={o.id === ringed}
             favourites={o.id === SUN ? favourites : undefined}
             hidden={bloom?.id === o.id}
             onOpen={open}
+            register={register}
           />
         ))}
       </nav>
@@ -243,30 +397,6 @@ export function OrbHome() {
   );
 }
 
-/** How a planet's name is set beneath it. */
-function nameStyle(roomy: boolean) {
-  return { size: roomy ? 15 : 13.5, maxW: roomy ? 150 : 96, lineSize: 11 };
-}
-
-/**
- * The room a planet needs around its centre: itself, its ring and moons, and its name (and, with
- * room to spare, its line) set beneath it.
- */
-function planetReach(o: OrbState, r: number, ringed: boolean, roomy: boolean): number {
-  const { size, maxW, lineSize } = nameStyle(roomy);
-  const nameW = o.def.label.length * size * 0.5;
-  const lines = nameW > maxW ? 2 : 1;
-  const below = 6 + lines * size * 1.2 + (roomy ? 4 + 2 * lineSize * 1.35 : 0);
-  const half = Math.min(roomy ? maxW : nameW, maxW) / 2 + 6;
-  const moons = Math.min(3, o.kept);
-  return Math.max(
-    r + below,
-    half,
-    moons ? r + 9 + (moons - 1) * 8 + 4 : 0,
-    ringed ? r * 1.62 + 4 : 0
-  );
-}
-
 /** A plate border in two hairlines, the way old star charts were printed. */
 function ChartFrame() {
   return (
@@ -277,44 +407,213 @@ function ChartFrame() {
   );
 }
 
-/** The aspect of the orbits: the shape of the sky, kept within sensible bounds. */
-function orbitAspect(w: number, h: number): number {
-  return Math.min(1.3, Math.max(0.5, h / w));
-}
-
-/** Dotted gold orbits around the sun, one through each planet, with the chart's two axes. */
-function Orbits({ planets, sun, w, h }: { planets: PlacedOrb[]; sun: PlacedOrb; w: number; h: number }) {
-  const aspect = orbitAspect(w, h);
-  const orbits = planets
-    .filter((p) => p.id !== SUN)
-    .map((p) => ({ id: p.id, ...orbitThrough(p, sun, aspect) }))
-    .filter((o) => o.rx > sun.r * 0.9);
-  const inner = Math.min(...orbits.map((o) => o.rx), Infinity);
+/** The planets' dotted orbit, faint guides through the belts, and the chart's two axes. */
+function Orbits({ plan, belts, w, h }: { plan: OrbitPlan; belts: Belts; w: number; h: number }) {
+  const glide = { type: "spring", stiffness: 60, damping: 16 } as const;
+  const guide = ([a, b]: [number, number]) => {
+    const k = (a + b) / 2;
+    return { cx: plan.sun.x, cy: plan.sun.y, rx: plan.rx * k, ry: plan.ry * k };
+  };
   return (
     <svg aria-hidden className="pointer-events-none absolute inset-0 overflow-visible" width={w} height={h}>
       <g stroke={INK} fill="none" strokeLinecap="round">
-        <line x1={-40} x2={w + 40} y1={sun.y} y2={sun.y} strokeWidth={0.6} strokeOpacity={0.16} strokeDasharray="1 7" />
-        <line x1={sun.x} x2={sun.x} y1={-200} y2={h + 200} strokeWidth={0.6} strokeOpacity={0.16} strokeDasharray="1 7" />
-        {orbits.map((o) => {
-          // Kepler: the farther out, the slower the dots travel.
-          const period = Math.min(260, Math.max(50, 60 * Math.pow(o.rx / inner, 1.5)));
-          return (
-            <ellipse
-              key={o.id}
-              className="lexy-orbit"
-              cx={sun.x}
-              cy={sun.y}
-              rx={o.rx}
-              ry={o.ry}
-              strokeWidth={0.9}
-              strokeOpacity={0.4}
-              strokeDasharray="1.5 6.5"
-              style={{ animationDuration: `${period}s` }}
-            />
-          );
-        })}
+        <line x1={-40} x2={w + 40} y1={plan.sun.y} y2={plan.sun.y} strokeWidth={0.6} strokeOpacity={0.16} strokeDasharray="1 7" />
+        <line x1={plan.sun.x} x2={plan.sun.x} y1={-200} y2={h + 200} strokeWidth={0.6} strokeOpacity={0.16} strokeDasharray="1 7" />
+        <motion.ellipse
+          initial={false}
+          animate={guide(belts.inner)}
+          transition={glide}
+          strokeWidth={0.6}
+          strokeOpacity={0.14}
+          strokeDasharray="1 5"
+        />
+        <motion.ellipse
+          initial={false}
+          animate={guide(belts.outer)}
+          transition={glide}
+          strokeWidth={0.6}
+          strokeOpacity={0.1}
+          strokeDasharray="1 5"
+        />
+        <motion.ellipse
+          className="lexy-orbit"
+          initial={false}
+          animate={{ cx: plan.cx, cy: plan.cy, rx: plan.rx, ry: plan.ry }}
+          transition={glide}
+          strokeWidth={0.9}
+          strokeOpacity={0.4}
+          strokeDasharray="1.5 6.5"
+          style={{ animationDuration: "120s" }}
+        />
       </g>
     </svg>
+  );
+}
+
+// ── The language universe: letters and rocks adrift ───────────
+
+interface AsteroidSky {
+  /** The sun, in the page's coordinates. */
+  cx: number;
+  cy: number;
+  /** The planets' orbit, which the belts are measured against. */
+  rx: number;
+  ry: number;
+  belts: Belts;
+}
+
+/** Letters, sounds, marks and a few of the world's scripts — the stuff language is made of. */
+const GLYPHS = [
+  "a", "e", "s", "r", "t", "g", "y", "k", "w", "q", "A", "R", "Q", "M",
+  "ə", "ʃ", "θ", "ʒ", "ŋ", "æ", "ð", "ɛ",
+  "&", "¶", "§", "?", ";", "…", "‽", "!", "“", "”", "†", "*",
+  "अ", "Ω", "λ", "ж", "あ", "ש", "ع", "字", "ξ", "ß", "ñ", "é",
+];
+
+interface Asteroid {
+  /** 0: the inner belt, 1: the outer belt, 2: dust scattered across the sky. */
+  belt: 0 | 1 | 2;
+  /** Where in its belt, from the inner edge (0) to the outer (1). */
+  u: number;
+  th0: number;
+  /** Radians a second — inner ones faster, as Kepler had it. */
+  omega: number;
+  jx: number;
+  jy: number;
+  spin0: number;
+  spin: number;
+  alpha: number;
+  ch: string | null;
+  /** Font size for a letter, radius for a rock. */
+  size: number;
+  pts: number[] | null;
+}
+
+/** A small seeded random source, so the universe is the same one every visit. */
+function seeded(seed: number) {
+  let a = seed | 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function rockShape(rnd: () => number, r: number): number[] {
+  const n = 5 + Math.floor(rnd() * 3);
+  const pts: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * TAU + (rnd() - 0.5) * 0.6;
+    const d = r * (0.65 + rnd() * 0.5);
+    pts.push(Math.cos(a) * d, Math.sin(a) * d);
+  }
+  return pts;
+}
+
+function makeAsteroids(area: number): Asteroid[] {
+  const rnd = seeded(0x1e5e);
+  const more = Math.min(2, Math.max(1, Math.sqrt(area / (390 * 844))));
+  const counts = [Math.round(46 * more), Math.round(88 * more), Math.round(26 * more)];
+  const list: Asteroid[] = [];
+  counts.forEach((n, belt) => {
+    for (let i = 0; i < n; i++) {
+      const dust = belt === 2;
+      const u = dust ? rnd() : (rnd() + rnd()) / 2;
+      const letter = rnd() < (dust ? 0.8 : 0.5);
+      const nominal = belt === 0 ? 0.6 : belt === 1 ? 1.42 : 0.35 + u * 2.05;
+      const size = letter ? [8, 9.5, 11, 13][Math.floor(rnd() * 4)] : 0.8 + rnd() * 1.9;
+      list.push({
+        belt: belt as 0 | 1 | 2,
+        u,
+        th0: rnd() * TAU,
+        omega: (TAU / ORBIT_PERIOD) * Math.pow(nominal, -1.5) * (0.88 + rnd() * 0.24),
+        jx: (rnd() - 0.5) * 8,
+        jy: (rnd() - 0.5) * 8,
+        spin0: rnd() * TAU,
+        spin: (rnd() < 0.5 ? -1 : 1) * (0.06 + rnd() * 0.45),
+        alpha: dust ? 0.1 + rnd() * 0.14 : letter ? 0.22 + rnd() * 0.3 : 0.3 + rnd() * 0.35,
+        ch: letter ? GLYPHS[Math.floor(rnd() * GLYPHS.length)] : null,
+        size,
+        pts: letter ? null : rockShape(rnd, size),
+      });
+    }
+  });
+  // Rocks first, then letters by size, so the canvas changes font as little as possible.
+  return list.sort((a, b) => (a.ch ? 1 : 0) - (b.ch ? 1 : 0) || a.size - b.size);
+}
+
+/** Tiny letters and rocks tumbling round the sun in two belts, with dust between the stars. */
+function Asteroids({ w, h, sky, still }: { w: number; h: number; sky: AsteroidSky | null; still: boolean }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const list = useMemo(() => makeAsteroids(w * h), [w, h]);
+  const dpr = useRef(1);
+  const family = useRef("serif");
+
+  useLayoutEffect(() => {
+    const c = canvasRef.current;
+    if (!c) return;
+    dpr.current = Math.min(2, window.devicePixelRatio || 1);
+    c.width = Math.round(w * dpr.current);
+    c.height = Math.round(h * dpr.current);
+    family.current = getComputedStyle(c).fontFamily || "serif";
+  }, [w, h]);
+
+  const draw = useCallback(
+    (nowMs: number) => {
+      const c = canvasRef.current;
+      const ctx = c?.getContext("2d");
+      if (!c || !ctx) return;
+      const k2 = dpr.current;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, c.width, c.height);
+      if (!sky) return;
+      const t = still ? 0 : orreryTime(nowMs);
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      let font = "";
+      let fill = "";
+      for (const a of list) {
+        const [k0, k1] = a.belt === 0 ? sky.belts.inner : a.belt === 1 ? sky.belts.outer : sky.belts.dust;
+        const k = k0 + (k1 - k0) * a.u;
+        const th = a.th0 + a.omega * t;
+        const x = sky.cx + k * sky.rx * Math.cos(th) + a.jx;
+        const y = sky.cy + k * sky.ry * Math.sin(th) + a.jy;
+        if (x < -20 || y < -20 || x > w + 20 || y > h + 20) continue;
+        const turn = a.spin0 + a.spin * t;
+        const cs = Math.cos(turn) * k2;
+        const sn = Math.sin(turn) * k2;
+        ctx.setTransform(cs, sn, -sn, cs, x * k2, y * k2);
+        ctx.globalAlpha = a.alpha;
+        if (a.ch) {
+          if (fill !== INK) ctx.fillStyle = fill = INK;
+          const f = `italic ${a.size}px ${family.current}`;
+          if (f !== font) ctx.font = font = f;
+          ctx.fillText(a.ch, 0, 0);
+        } else if (a.pts) {
+          if (fill !== ROCK) ctx.fillStyle = fill = ROCK;
+          ctx.beginPath();
+          ctx.moveTo(a.pts[0], a.pts[1]);
+          for (let i = 2; i < a.pts.length; i += 2) ctx.lineTo(a.pts[i], a.pts[i + 1]);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+      ctx.globalAlpha = 1;
+    },
+    [list, sky, still, w, h]
+  );
+
+  useLayoutEffect(() => draw(Date.now()), [draw]);
+  useFrameLoop(Boolean(sky) && !still, 30, draw);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      aria-hidden
+      className="pointer-events-none absolute left-0 top-0 font-serif [mask-image:linear-gradient(to_bottom,transparent_0%,black_14%,black_84%,transparent_97%)]"
+      style={{ width: w, height: h }}
+    />
   );
 }
 
@@ -399,81 +698,73 @@ function StarChart({
 function Planet({
   orb,
   index,
-  sun,
+  isSun,
   roomy,
   ringed,
   favourites,
   hidden,
   onOpen,
+  register,
 }: {
   orb: PlacedOrb;
   index: number;
-  /** The sun this planet circles — null for the sun itself. */
-  sun: PlacedOrb | null;
+  isSun: boolean;
   roomy: boolean;
   ringed: boolean;
   favourites?: string[];
   hidden: boolean;
   onOpen: (orb: PlacedOrb, e: React.MouseEvent<HTMLAnchorElement>) => void;
+  /** The orrery moves this body by setting its transform every frame. */
+  register: (id: OrbId, el: HTMLDivElement | null) => void;
 }) {
   const { def, r } = orb;
   const d = r * 2;
-  const isSun = sun == null;
   const labelSize = Math.max(14, Math.min(28, r * 0.24));
   const lineSize = Math.max(10, Math.min(13, r * 0.11));
   const showLine = r >= 44;
   const name = nameStyle(roomy);
   const px = (k: number) => Math.round(r * k);
   const enter = { delay: 0.08 * index, duration: 0.7, ease: [0.16, 0.84, 0.44, 1] as const };
-  // First visit: planets bloom in where they belong. Coming back: they grow from where they were.
-  const [from] = useState(() => lastPlaced[orb.id]);
-
-  // Each planet is lit from the sun: the highlight leans toward it, the far side falls into shadow.
-  const toSun = sun ? Math.atan2(sun.y - orb.y, sun.x - orb.x) : -2.2;
-  const lx = `${Math.round(50 + Math.cos(toSun) * 22)}%`;
-  const ly = `${Math.round(50 + Math.sin(toSun) * 22)}%`;
-  const awayDeg = Math.round(((Math.atan2(-Math.sin(toSun), -Math.cos(toSun)) * 180) / Math.PI + 90 + 360) % 360);
+  // First visit: planets bloom in. Coming back: each grows or shrinks from the size it was.
+  const [from] = useState(() => lastSize[orb.id]);
   const bandTilt = -12 + (hashString(def.id) % 24);
   const bandGap = Math.max(7, r * 0.2);
   const moons = isSun ? 0 : Math.min(3, orb.kept);
 
   return (
-    <motion.div
-      className="absolute left-0 top-0"
-      initial={
-        from
-          ? { x: from.x - from.r, y: from.y - from.r, width: from.r * 2, height: from.r * 2, opacity: 1, scale: 1 }
-          : { x: orb.x - r, y: orb.y - r, width: d, height: d, opacity: 0, scale: 0.4 }
-      }
-      animate={{ x: orb.x - r, y: orb.y - r, width: d, height: d, opacity: hidden ? 0 : 1, scale: 1 }}
-      transition={{
-        default: { type: "spring", stiffness: 60, damping: 15 },
-        opacity: hidden ? { duration: 0.15 } : enter,
-        scale: enter,
-      }}
-    >
-      <div
-        className="lexy-orb-float relative h-full w-full"
-        style={isSun ? undefined : { animationDuration: `${8 + (index % 4) * 1.7}s`, animationDelay: `${-index * 1.3}s` }}
+    // Sits at the body's centre; the orrery sets where that is.
+    <div ref={(el) => register(orb.id, el)} className="absolute left-0 top-0 will-change-transform">
+      <motion.div
+        className="absolute left-0 top-0"
+        initial={
+          from != null
+            ? { x: -from, y: -from, width: from * 2, height: from * 2, opacity: 1, scale: 1 }
+            : { x: -r, y: -r, width: d, height: d, opacity: 0, scale: 0.4 }
+        }
+        animate={{ x: -r, y: -r, width: d, height: d, opacity: hidden ? 0 : 1, scale: 1 }}
+        transition={{
+          default: { type: "spring", stiffness: 60, damping: 15 },
+          opacity: hidden ? { duration: 0.15 } : enter,
+          scale: enter,
+        }}
       >
-        {isSun && <SunRays r={r} />}
-        {ringed && !isSun && <PlanetRing r={r} half="back" />}
-        {Array.from({ length: moons }, (_, m) => (
-          <Moon key={m} r={r} index={m} color={def.hi} />
-        ))}
-        <Link
-          href={def.href}
-          onClick={(e) => onOpen(orb, e)}
-          onPointerMove={followLight}
-          onPointerLeave={restLight}
-          data-lx={lx}
-          data-ly={ly}
-          aria-label={`${def.label}: ${orb.line}`}
-          className="lexy-orb relative flex h-full w-full items-center justify-center rounded-full text-center outline-none hover:scale-[1.03] focus-visible:ring-1 focus-visible:ring-[#8B7355] focus-visible:ring-offset-[6px] focus-visible:ring-offset-[#FBF7EF] active:scale-[0.985]"
-          style={
-            {
-              "--lx": lx,
-              "--ly": ly,
+        <div
+          className="lexy-orb-float relative h-full w-full"
+          style={isSun ? undefined : { animationDuration: `${8 + (index % 4) * 1.7}s`, animationDelay: `${-index * 1.3}s` }}
+        >
+          {isSun && <SunRays r={r} />}
+          {ringed && !isSun && <PlanetRing r={r} half="back" />}
+          {Array.from({ length: moons }, (_, m) => (
+            <Moon key={m} r={r} index={m} color={def.hi} />
+          ))}
+          <Link
+            href={def.href}
+            onClick={(e) => onOpen(orb, e)}
+            onPointerMove={followLight}
+            onPointerLeave={restLight}
+            aria-label={`${def.label}: ${orb.line}`}
+            className="lexy-orb relative flex h-full w-full items-center justify-center rounded-full text-center outline-none hover:scale-[1.03] focus-visible:ring-1 focus-visible:ring-[#8B7355] focus-visible:ring-offset-[6px] focus-visible:ring-offset-[#FBF7EF] active:scale-[0.985]"
+            style={{
               background: orbBackground(def),
               color: def.ink,
               boxShadow: [
@@ -482,69 +773,74 @@ function Planet({
                 `inset 0 0 ${px(0.14)}px rgba(255,255,255,0.12)`,
                 "inset 0 0 0 1px rgba(28,25,23,0.06)",
               ].join(", "),
-            } as React.CSSProperties
-          }
-        >
-          {!isSun && (
-            <span
-              aria-hidden
-              className="pointer-events-none absolute inset-0 rounded-full opacity-[0.06]"
-              style={{
-                backgroundImage: `repeating-linear-gradient(${bandTilt}deg, transparent 0 ${bandGap}px, currentColor ${bandGap}px ${bandGap + 1}px)`,
-              }}
-            />
-          )}
-          {!isSun && (
-            <span
-              aria-hidden
-              className="pointer-events-none absolute inset-0 rounded-full"
-              style={{ background: `linear-gradient(${awayDeg}deg, rgba(18,10,6,0) 42%, rgba(18,10,6,0.36) 100%)` }}
-            />
-          )}
-          <span aria-hidden className="lexy-orb-sheen pointer-events-none absolute inset-0 rounded-full" />
-          <span aria-hidden className="lexy-orb-rim pointer-events-none absolute inset-0 rounded-full" />
-          <span aria-hidden className="lexy-grain pointer-events-none absolute inset-0 rounded-full opacity-[0.18] mix-blend-overlay" />
-          {favourites && favourites.length > 0 && r >= 72 && <FavouriteRing words={favourites} r={r} />}
-          {isSun ? (
-            <span className="relative block px-[15%]">
-              <span className="block font-serif leading-[1.12] tracking-[-0.01em]" style={{ fontSize: labelSize }}>
-                {def.label}
+            }}
+          >
+            {!isSun && (
+              <span
+                aria-hidden
+                className="pointer-events-none absolute inset-0 rounded-full opacity-[0.06]"
+                style={{
+                  backgroundImage: `repeating-linear-gradient(${bandTilt}deg, transparent 0 ${bandGap}px, currentColor ${bandGap}px ${bandGap + 1}px)`,
+                }}
+              />
+            )}
+            {!isSun && (
+              // The night side, turned away from the sun as the planet travels.
+              <span
+                aria-hidden
+                className="pointer-events-none absolute inset-0 rounded-full"
+                style={{ background: "linear-gradient(var(--away, 135deg), rgba(18,10,6,0) 42%, rgba(18,10,6,0.36) 100%)" }}
+              />
+            )}
+            <span aria-hidden className="lexy-orb-sheen pointer-events-none absolute inset-0 rounded-full" />
+            <span aria-hidden className="lexy-orb-rim pointer-events-none absolute inset-0 rounded-full" />
+            <span aria-hidden className="lexy-grain pointer-events-none absolute inset-0 rounded-full opacity-[0.18] mix-blend-overlay" />
+            {favourites && favourites.length > 0 && r >= 72 && <FavouriteRing words={favourites} r={r} />}
+            {isSun ? (
+              <span className="relative block px-[15%]">
+                <span className="block font-serif leading-[1.12] tracking-[-0.01em]" style={{ fontSize: labelSize }}>
+                  {def.label}
+                </span>
+                {showLine && (
+                  <>
+                    <span aria-hidden className="mx-auto mt-2 block h-px w-5 bg-current opacity-30" />
+                    <span className="mt-1.5 block leading-snug tracking-[0.01em] opacity-70" style={{ fontSize: lineSize }}>
+                      {orb.line}
+                    </span>
+                  </>
+                )}
               </span>
-              {showLine && (
-                <>
-                  <span aria-hidden className="mx-auto mt-2 block h-px w-5 bg-current opacity-30" />
-                  <span className="mt-1.5 block leading-snug tracking-[0.01em] opacity-70" style={{ fontSize: lineSize }}>
+            ) : (
+              // Engraved beneath the planet, the way a chart names its bodies.
+              <span
+                className="absolute left-1/2 top-full mt-1.5 -translate-x-1/2 text-center"
+                style={{ width: name.maxW, textShadow: "0 0 8px #FBF7EF, 0 0 3px #FBF7EF, 0 0 1px #FBF7EF" }}
+              >
+                <span className="block font-serif leading-[1.15] text-[#2C2420]" style={{ fontSize: name.size }}>
+                  {orb.lines.map((l) => (
+                    <span key={l} className={`block ${roomy ? "" : "whitespace-nowrap"}`}>
+                      {l}
+                    </span>
+                  ))}
+                </span>
+                {roomy && (
+                  <span className="mt-1 block font-serif italic leading-snug text-[#8B7355]" style={{ fontSize: name.lineSize }}>
                     {orb.line}
                   </span>
-                </>
-              )}
-            </span>
-          ) : (
-            // Engraved beneath the planet, the way a chart names its bodies.
-            <span
-              className="absolute left-1/2 top-full mt-1.5 -translate-x-1/2 text-center"
-              style={{ width: name.maxW, textShadow: "0 0 8px #FBF7EF, 0 0 3px #FBF7EF, 0 0 1px #FBF7EF" }}
-            >
-              <span className="block font-serif leading-[1.15] text-[#2C2420]" style={{ fontSize: name.size }}>
-                {def.label}
+                )}
               </span>
-              {roomy && (
-                <span className="mt-1 block font-serif italic leading-snug text-[#8B7355]" style={{ fontSize: name.lineSize }}>
-                  {orb.line}
-                </span>
-              )}
-            </span>
-          )}
-          {orb.fresh && (
-            <span
-              aria-hidden
-              className="lexy-orb-new pointer-events-none absolute -inset-[5px] rounded-full text-[#8B7355]"
-            />
-          )}
-        </Link>
-        {ringed && !isSun && <PlanetRing r={r} half="front" />}
-      </div>
-    </motion.div>
+            )}
+            {orb.fresh && (
+              <span
+                aria-hidden
+                className="lexy-orb-new pointer-events-none absolute -inset-[5px] rounded-full text-[#8B7355]"
+              />
+            )}
+          </Link>
+          {ringed && !isSun && <PlanetRing r={r} half="front" />}
+        </div>
+      </motion.div>
+    </div>
   );
 }
 
@@ -561,8 +857,8 @@ function followLight(e: React.PointerEvent<HTMLElement>) {
 /** …and settles back toward the sun. */
 function restLight(e: React.PointerEvent<HTMLElement>) {
   const el = e.currentTarget;
-  el.style.setProperty("--lx", el.dataset.lx ?? "34%");
-  el.style.setProperty("--ly", el.dataset.ly ?? "26%");
+  el.style.removeProperty("--lx");
+  el.style.removeProperty("--ly");
 }
 
 /** Fine engraved rays around the sun, turning very slowly. */
@@ -648,8 +944,8 @@ function PlanetRing({ r, half }: { r: number; half: "back" | "front" }) {
 
 /** A small moon for a word you kept here, circling just outside the planet. */
 function Moon({ r, index, color }: { r: number; index: number; color: string }) {
-  const orbit = r + 9 + index * 8;
-  const size = Math.max(5, Math.min(8, r * 0.09));
+  const orbit = r + 7 + index * 5;
+  const size = Math.max(4, Math.min(6.5, r * 0.09));
   return (
     <span
       aria-hidden
