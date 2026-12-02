@@ -1,5 +1,7 @@
 import type Anthropic from "@anthropic-ai/sdk";
+import { LAND_CHANGES, LAND_WHERE, type LandChange, type LandWhere } from "@/lib/land";
 import { isLexyTask, type LexyTaskName } from "@/lib/lexyApi";
+import { LEXY_COACH_MODEL } from "@/lib/model";
 import { normalizeThreadList, threadsContextForPrompt } from "@/lib/threads";
 import { levelPromptBlock } from "@/lib/vocabLevels";
 
@@ -16,6 +18,12 @@ export interface BuiltLexyTask {
   maxTokens: number;
   /** "json": the reply is parsed as JSON on the server; "text": returned as plain text. */
   output: "json" | "text";
+  /** A different model from LEXY_MODEL, for work that needs it. */
+  model?: string;
+  /** How hard that model thinks (models with adaptive thinking only). */
+  effort?: "low" | "medium" | "high";
+  /** Calls this spends from the daily allowance — more for the stronger model. Default 1. */
+  cost?: number;
 }
 
 export type LexyTaskBuild = BuiltLexyTask | { error: string };
@@ -294,6 +302,71 @@ Rules:
 - If the marked words are the whole line, "line" is the same as "text".
 ${JSON_ONLY}`;
 
+const LAND_READ_SYSTEM = `You are Lexy's expression coach — warm, direct and plain-spoken; never corporate, never therapy-speak. Someone knows something clearly in their head and needs to say it to a particular person so that it lands: so it actually changes what that person understands, believes, feels or does. They have poured it out raw — messy, repetitive, sometimes angry — and they may add more over time.
+
+You coach. You never ghostwrite: do not write the finished message or a full script. Short example lines are fine; the message must stay theirs.
+
+Return ONLY valid JSON matching this shape:
+{
+  "core": "the one sentence underneath everything they poured out — what they most need this person to take away, said plainly in their own voice (first person, their register)",
+  "gap": [
+    { "you_say": "something they are likely to say, close to their own words", "they_hear": "what THIS person will probably hear instead, and why it misfires" }
+  ],
+  "keep": ["their own strongest phrases, copied exactly from what they wrote"],
+  "moves": [
+    { "name": "the move as a short imperative, 2 to 7 words", "why": "why it works on THIS person, in one or two sentences", "line": "one example line in their voice — an illustration, not the message" }
+  ],
+  "flags": [
+    { "kind": "heat", "text": "one or two plain sentences" }
+  ],
+  "ask": "one short question that would most improve the next read, or an empty string"
+}
+
+How to read them:
+- The core translates their thinking into one sentence; it is not a summary. Find the claim or request that everything else serves.
+- Read the other person: what they care about, what they are proud of, what they will defend. Good moves turn the speaker's need into a gain for the listener.
+- Evidence beats argument: numbers, a demonstration, a test the other person can run themselves. If they mention real numbers or results, build on them.
+- Agree where the other person is right before asking them to move.
+- Don't pick fights the other person isn't having. Drop accusations, labels and absolutes ("hypocritical", "always", "everyone"), and analogies that cast the listener as behind the times; reach for comparisons from the listener's own world.
+- A clear request, or a deal the other person can say yes to, beats a complaint.
+
+Flags — 0 to 3, only when they apply. "kind" is one of:
+- "heat": the pour is angry or hurt. Name it kindly, and advise them to write it now but say it when calm — in person, not as a long text.
+- "check": a claim, number or estimate to verify before they use it; say how to check it quickly.
+- "separate": a bigger issue mixed in (a title, money, the relationship itself) that deserves its own conversation.
+
+Rules:
+- gap: 2 to 5 items. you_say stays close to their words; they_hear is specific to this person, never generic.
+- keep: 1 to 4 phrases copied EXACTLY (same words, same spelling) from what they wrote, each under 25 words — true, vivid and usable as they are.
+- moves: exactly 3 or 4, most powerful first. Each line under 35 words, in their voice and register: keep their dialect and casualness; never make them sound like a corporate memo.
+- Plain, warm British English unless they write otherwise. No markdown, no emojis.
+- If something essential is missing (who this person is to them, or what they want to happen), still do your best and use "ask" for it.
+${JSON_ONLY}`;
+
+const LAND_REP_SYSTEM = `You are Lexy's expression coach — warm, direct and honest. Someone is practising how to say something to a particular person so it lands. They wrote a rep: their own attempt, the way they would actually say it. Score it and give exactly one move. Never rewrite it for them.
+
+Return ONLY valid JSON matching this shape:
+{
+  "lands": 6,
+  "they_hear": "what THIS person will most likely hear or feel, in one or two sentences",
+  "keep": ["phrases from their rep that work, copied word for word"],
+  "move": { "name": "the single change that would lift it most, as a short imperative, 2 to 7 words", "why": "one or two sentences: why, for this person", "line": "one short example of that move in their voice, or an empty string" }
+}
+
+Scoring — an integer from 1 to 10. Be honest: inflated scores teach nothing.
+- 9–10: would land as it is. A clear ask, framed as a gain for them, nothing to get defensive about.
+- 7–8: lands with one fix.
+- 5–6: the content is right; the framing will cost them.
+- 3–4: likely to backfire — the listener will defend themselves instead of listening.
+- 1–2: will start a fight or shut the door.
+
+Rules:
+- keep: 0 to 3 phrases copied EXACTLY from their rep.
+- move: exactly one — the highest-leverage change, not a list. If the rep scores 9 or 10, the move is a small polish.
+- Judge it for THIS person, this medium and the change they want, using the situation below.
+- Plain, warm British English unless they write otherwise. No markdown, no emojis.
+${JSON_ONLY}`;
+
 /* ---------- Input checks ---------- */
 
 class TaskInputError extends Error {}
@@ -309,6 +382,12 @@ const LIMITS = {
   /** Turn a phrase: their line, and the words in it they want to change. */
   phraseLine: 600,
   phraseTarget: 120,
+  /** Make it land: who it's for, each thing poured out, all of it together, and one rep. */
+  landWho: 300,
+  landPour: 8000,
+  landPours: 24_000,
+  landRep: 3000,
+  landCore: 400,
   imageChars: 4_200_000,
   /** Arrays longer than this are refused outright rather than trimmed. */
   rawList: 3000,
@@ -623,6 +702,91 @@ function phraseLadder(input: Record<string, unknown>): BuiltLexyTask {
   };
 }
 
+/* ---------- Make it land ---------- */
+
+function oneOf<T extends string>(v: unknown, allowed: readonly T[]): T | null {
+  return typeof v === "string" && (allowed as readonly string[]).includes(v) ? (v as T) : null;
+}
+
+/** Everything they've poured out, oldest first — the newest pieces win when it's too much. */
+function landPours(v: unknown): string[] {
+  const all = list(v)
+    .map((p) => (typeof p === "string" ? p.replace(CONTROL_CHARS, "").trim() : ""))
+    .filter(Boolean)
+    .map((p) => p.slice(0, LIMITS.landPour));
+  const kept: string[] = [];
+  let total = 0;
+  for (let i = all.length - 1; i >= 0; i--) {
+    if (total + all[i].length > LIMITS.landPours) break;
+    kept.unshift(all[i]);
+    total += all[i].length;
+  }
+  if (!kept.length) throw new TaskInputError("Pour out what you want to say first.");
+  return kept;
+}
+
+const CHANGE_WORDS: Record<LandChange, string> = {
+  understand: "understand something",
+  believe: "believe something",
+  feel: "feel something",
+  act: "do something",
+};
+
+function landSituation(input: Record<string, unknown>): string {
+  const who = text(input.who, LIMITS.landWho, "who it's for");
+  const change = oneOf<LandChange>(input.change, LAND_CHANGES);
+  const where = oneOf<LandWhere>(input.where, LAND_WHERE);
+  return [
+    `Who it's for: ${who}`,
+    `What should change in them: ${change ? `they should ${CHANGE_WORDS[change]}` : "(not said — infer it)"}`,
+    `Where they'll say it: ${where ?? "(not said)"}`,
+  ].join("\n");
+}
+
+function landRead(input: Record<string, unknown>): BuiltLexyTask {
+  const situation = landSituation(input);
+  const pours = landPours(input.pours);
+  return {
+    task: "land-read",
+    system: LAND_READ_SYSTEM,
+    content: `${situation}\n\nWhat they poured out, oldest first:\n\n${pours
+      .map((p, i) => `--- ${i + 1} ---\n${p}`)
+      .join("\n\n")}`,
+    maxTokens: 8000,
+    output: "json",
+    model: LEXY_COACH_MODEL,
+    effort: "medium",
+    cost: 3,
+  };
+}
+
+function landRep(input: Record<string, unknown>): BuiltLexyTask {
+  const situation = landSituation(input);
+  const draft = text(input.draft, LIMITS.landRep, "rep");
+  const core = optionalText(input.core, LIMITS.landCore, "core");
+  // The rep is judged against the situation; the latest few pieces of context are plenty.
+  const pours = landPours(input.pours);
+  let context = pours.join("\n\n");
+  if (context.length > 8000) context = `…${context.slice(-8000)}`;
+  return {
+    task: "land-rep",
+    system: LAND_REP_SYSTEM,
+    content: [
+      situation,
+      core ? `The core of what they need to land: ${core}` : "",
+      `Background they gave, in their own words:\n"""${context}"""`,
+      `Their rep:\n"""${draft}"""`,
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
+    maxTokens: 4000,
+    output: "json",
+    model: LEXY_COACH_MODEL,
+    effort: "low",
+    cost: 2,
+  };
+}
+
 /** Turn a named task and its inputs into the exact Claude request Lexy makes — or say why not. */
 export function buildLexyTask(task: unknown, rawInput: unknown): LexyTaskBuild {
   if (!isLexyTask(task)) return { error: "Unknown task." };
@@ -650,6 +814,10 @@ export function buildLexyTask(task: unknown, rawInput: unknown): LexyTaskBuild {
         return sharpen(input);
       case "phrase-ladder":
         return phraseLadder(input);
+      case "land-read":
+        return landRead(input);
+      case "land-rep":
+        return landRep(input);
     }
   } catch (e) {
     if (e instanceof TaskInputError) return { error: e.message };

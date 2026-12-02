@@ -9,7 +9,8 @@ import { currentUserId, signInBroken } from "@/lib/serverAuth";
 import { spendAllowance } from "@/lib/usage";
 import { NextRequest, NextResponse } from "next/server";
 
-export const maxDuration = 60;
+/** Make it land's coach thinks before it answers, so allow it more than a word lookup needs. */
+export const maxDuration = 120;
 
 /** Room for a handwriting photo (Vercel caps request bodies at 4.5 MB). */
 const MAX_BODY_BYTES = 4_400_000;
@@ -47,19 +48,21 @@ export async function POST(req: NextRequest) {
   const client = getAnthropic();
   if (!client) return fail(500, MISSING_CLAUDE_KEY);
 
-  const allowance = await spendAllowance(userId);
+  const allowance = await spendAllowance(userId, built.cost ?? 1);
   if (allowance === "user") return fail(429, DAILY_LIMIT_REACHED, "quota");
   if (allowance === "everyone") return fail(429, LEXY_RESTING, "quota");
 
   let text: string;
   try {
     const msg = await client.messages.create({
-      model: LEXY_MODEL,
+      model: built.model ?? LEXY_MODEL,
       max_tokens: built.maxTokens,
+      ...(built.effort ? { output_config: { effort: built.effort } } : {}),
       ...(built.system ? { system: built.system } : {}),
       messages: [{ role: "user", content: built.content }],
     });
     if (msg.stop_reason === "refusal") return fail(422, "Lexy can't help with that one.");
+    if (msg.stop_reason === "max_tokens") console.error(`lexy ${built.task}: reply hit max_tokens`);
     text = replyText(msg);
   } catch (e) {
     if (e instanceof Anthropic.RateLimitError) return fail(429, "Lexy is busy — try again in a moment.");

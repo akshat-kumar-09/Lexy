@@ -15,6 +15,8 @@ export const ESSENCE_BY_PATH: Record<string, string> = {
   "/sharpen":
     "“The difference between the almost right word and the right word is really a large matter — ’tis the difference between the lightning-bug and the lightning.” — Mark Twain",
   "/phrases": "“Mend your speech a little, lest it may mar your fortunes.” — King Lear",
+  "/land":
+    "What you mean is half the message; what they hear is the other half — and only the second half changes anything.",
   "/lexicon":
     "A lexicon you curate is a portrait of your mind: what you keep close is what you are willing to see clearly.",
   "/scribble":
