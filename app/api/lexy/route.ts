@@ -33,7 +33,7 @@ export async function POST(req: NextRequest) {
   if (originErr) return originErr;
 
   const userId = await currentUserId();
-  if (!userId) return signInBroken() ? fail(503, SIGN_IN_BROKEN) : fail(401, SIGN_IN_NEEDED, "signin");
+  if (!userId) return (await signInBroken()) ? fail(503, SIGN_IN_BROKEN) : fail(401, SIGN_IN_NEEDED, "signin");
 
   const rateErr = rateLimit(req, "lexy", 60, 60_000);
   if (rateErr) return rateErr;

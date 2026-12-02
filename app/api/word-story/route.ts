@@ -116,7 +116,7 @@ export async function GET(req: NextRequest) {
 
   // Only fresh generations need sign-in and count against the limits — cached words are free to open.
   const userId = await currentUserId();
-  if (!userId) return signInBroken() ? fail(503, SIGN_IN_BROKEN) : fail(401, SIGN_IN_NEEDED, "signin");
+  if (!userId) return (await signInBroken()) ? fail(503, SIGN_IN_BROKEN) : fail(401, SIGN_IN_NEEDED, "signin");
 
   const rateErr = rateLimit(req, "word-story", 90, 60_000);
   if (rateErr) return rateErr;

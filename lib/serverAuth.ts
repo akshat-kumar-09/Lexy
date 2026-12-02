@@ -1,3 +1,4 @@
+import { clerkJwtKey } from "@/lib/clerkJwtKey";
 import { auth } from "@clerk/nextjs/server";
 
 /** Same check as middleware.ts: Clerk only runs when both keys are set. */
@@ -23,14 +24,19 @@ export function clerkSecretKeyProblem(key: string | undefined = process.env.CLER
 
 let reportedKeyProblem = false;
 
-/** True when sign-in can't work on this server, so a signed-out answer isn't the person's fault. */
-export function signInBroken(): boolean {
+/**
+ * True when sign-in can't work on this server, so a signed-out answer isn't the person's fault.
+ * A bad secret key alone doesn't break it: tokens are checked with Clerk's public key when that
+ * can be loaded (lib/clerkJwtKey.ts). The bad key is still logged, since it needs replacing.
+ */
+export async function signInBroken(): Promise<boolean> {
   const problem = clerkSecretKeyProblem();
-  if (problem && !reportedKeyProblem) {
+  if (!problem) return false;
+  if (!reportedKeyProblem) {
     reportedKeyProblem = true;
     console.error(problem);
   }
-  return problem != null;
+  return !(await clerkJwtKey());
 }
 
 /** The signed-in person's Clerk id, or null when signed out (or Clerk isn't set up here). */
