@@ -1,3 +1,4 @@
+import { clerkJwtKey } from "@/lib/clerkJwtKey";
 import { clerkMiddleware } from "@clerk/nextjs/server";
 import type { NextMiddleware } from "next/server";
 import { NextResponse } from "next/server";
@@ -11,8 +12,20 @@ function isClerkConfigured(): boolean {
 
 const noopMiddleware: NextMiddleware = () => NextResponse.next();
 
-/** Node middleware avoids Edge invocation issues on Vercel with Clerk (Next 15.5+). */
-export default (isClerkConfigured() ? clerkMiddleware() : noopMiddleware);
+/**
+ * Node middleware avoids Edge invocation issues on Vercel with Clerk (Next 15.5+). Session tokens
+ * are checked against Clerk's public key (lib/clerkJwtKey.ts), so sign-in keeps working even when
+ * the secret key can't reach Clerk's Backend API.
+ */
+export default isClerkConfigured()
+  ? clerkMiddleware(
+      () => undefined,
+      async () => {
+        const jwtKey = await clerkJwtKey();
+        return jwtKey ? { jwtKey } : {};
+      }
+    )
+  : noopMiddleware;
 
 export const config = {
   runtime: "nodejs",
