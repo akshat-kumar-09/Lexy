@@ -13,7 +13,16 @@ import type { LexiconData, WordSource } from "@/lib/types";
  * Every orb carries one honest line on why it is the size it is.
  */
 
-export type OrbId = "dive" | "metaphors" | "feeling" | "sharpen" | "phrases" | "articulate" | "scribble" | "lexicon";
+export type OrbId =
+  | "dive"
+  | "metaphors"
+  | "feeling"
+  | "sharpen"
+  | "phrases"
+  | "articulate"
+  | "scribble"
+  | "land"
+  | "lexicon";
 
 export interface OrbDef {
   id: OrbId;
@@ -28,7 +37,7 @@ export interface OrbDef {
   ink: string;
 }
 
-/** All in Lexy's own palette — ink, gold, umber, graphite, oxblood, sand, parchment, champagne. */
+/** All in Lexy's own palette — ink, gold, umber, graphite, oxblood, sand, parchment, copper, champagne. */
 export const ORBS: readonly OrbDef[] = [
   {
     id: "dive",
@@ -106,6 +115,17 @@ export const ORBS: readonly OrbDef[] = [
     rim: "#B8A88C",
     glow: "rgba(184,168,140,0.2)",
     ink: "#1C1917",
+  },
+  {
+    id: "land",
+    href: "/land",
+    label: "Make it land",
+    tagline: "Say it so it reaches them",
+    hi: "#D9A77A",
+    core: "#9A5B2E",
+    rim: "#3B1F0D",
+    glow: "rgba(154,91,46,0.2)",
+    ink: "#FBF6EC",
   },
   {
     id: "lexicon",

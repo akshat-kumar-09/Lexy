@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { isBlockingLexyError, isSignInNeeded, LEXY_TASKS, LexyRequestError, SIGN_IN_NEEDED } from "../lib/lexyApi";
 import { buildLexyTask, type BuiltLexyTask } from "../lib/lexyTasks";
+import { LEXY_COACH_MODEL } from "../lib/model";
 
 function built(task: string, input: unknown): BuiltLexyTask {
   const r = buildLexyTask(task, input);
@@ -40,11 +41,20 @@ describe("Lexy's server-side tasks", () => {
       "name-feeling": { text: "I keep starting books and never finishing them." },
       sharpen: { line: "the orbs are not the best looking" },
       "phrase-ladder": { line: "I want Lexy to be a masterpiece.", target: "masterpiece" },
+      "land-read": { who: "My boss", pours: ["I need him to see the scanner saves weeks."] },
+      "land-rep": { who: "My boss", pours: ["The scanner saves weeks."], draft: "Can I show you something?" },
     };
     for (const task of LEXY_TASKS) {
       const b = built(task, inputs[task]);
-      assert.ok(b.maxTokens > 0 && b.maxTokens <= 4000, task);
-      assert.doesNotMatch(JSON.stringify(b), /"temperature"|"model"/, task);
+      assert.doesNotMatch(JSON.stringify(b), /"temperature"/, task);
+      if (task.startsWith("land-")) {
+        // Coaching someone through a hard conversation gets the stronger model and room to think.
+        assert.equal(b.model, LEXY_COACH_MODEL, task);
+        assert.ok(b.maxTokens > 0 && b.maxTokens <= 8000, task);
+      } else {
+        assert.ok(b.maxTokens > 0 && b.maxTokens <= 4000, task);
+        assert.doesNotMatch(JSON.stringify(b), /"model"/, task);
+      }
     }
   });
 

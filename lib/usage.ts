@@ -40,11 +40,11 @@ function ensureTable(sql: Sql): Promise<void> {
   return tableReady;
 }
 
-/** Count one call for `subject` today, unless that would pass `limit`. True when it was counted. */
-async function take(sql: Sql, subject: string, day: string, limit: number): Promise<boolean> {
+/** Count `units` calls for `subject` today, unless that would pass `limit`. True when they were counted. */
+async function take(sql: Sql, subject: string, day: string, limit: number, units: number): Promise<boolean> {
   const rows = await sql`
     INSERT INTO lexy_usage (subject, day, calls)
-    VALUES (${subject}, ${day}::date, 1)
+    VALUES (${subject}, ${day}::date, ${units})
     ON CONFLICT (subject, day) DO UPDATE SET calls = lexy_usage.calls + EXCLUDED.calls
     WHERE lexy_usage.calls + EXCLUDED.calls <= ${limit}
     RETURNING calls
@@ -55,11 +55,12 @@ async function take(sql: Sql, subject: string, day: string, limit: number): Prom
 export type Allowance = "ok" | "user" | "everyone";
 
 /**
- * Spend one Claude call from today's allowance. "user" = this person is out for today;
- * "everyone" = Lexy's daily ceiling is reached. If the database can't be reached this lets the
- * call through (and logs it) rather than taking Lexy down — the Anthropic spend limit is the backstop.
+ * Spend from today's allowance: one unit per ordinary Claude call, more for the stronger model.
+ * "user" = this person is out for today; "everyone" = Lexy's daily ceiling is reached. If the
+ * database can't be reached this lets the call through (and logs it) rather than taking Lexy
+ * down — the Anthropic spend limit is the backstop.
  */
-export async function spendAllowance(userId: string): Promise<Allowance> {
+export async function spendAllowance(userId: string, units = 1): Promise<Allowance> {
   const sql = getSql();
   if (!sql) {
     console.error("lexy_usage: DATABASE_URL is not set — daily limits are not enforced");
@@ -69,8 +70,9 @@ export async function spendAllowance(userId: string): Promise<Allowance> {
   const { perUser, total } = dailyLimits();
   try {
     await ensureTable(sql);
-    if (!(await take(sql, `user:${userId}`, day, perUser))) return "user";
-    if (!(await take(sql, EVERYONE, day, total))) return "everyone";
+    const n = Math.max(1, Math.round(units));
+    if (!(await take(sql, `user:${userId}`, day, perUser, n))) return "user";
+    if (!(await take(sql, EVERYONE, day, total, n))) return "everyone";
     return "ok";
   } catch (e) {
     console.error("lexy_usage: could not check the daily allowance", e);

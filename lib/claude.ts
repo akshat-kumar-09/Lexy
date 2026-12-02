@@ -5,6 +5,13 @@ import {
   type LexyTaskName,
 } from "@/lib/lexyApi";
 import { lexyFetch } from "@/lib/authFetch";
+import {
+  normalizeLandRead,
+  normalizeLandRep,
+  type LandRead,
+  type LandRep,
+  type LandSituation,
+} from "@/lib/land";
 import { normalizePhraseLadder, type PhraseLadderResult } from "@/lib/phraseLadder";
 import { clampVocabLevel } from "@/lib/vocabLevels";
 import type {
@@ -451,6 +458,34 @@ export async function sharpenLine(input: SharpenInput): Promise<SharpenResult> {
   const result = normalizeSharpenResult(raw, line);
   if (!result.versions.length) throw new Error("Lexy couldn't sharpen that one — try adding what you mean.");
   return result;
+}
+
+/** What Make it land sends about a situation: who it's for, and everything poured out so far. */
+function landInput(s: Pick<LandSituation, "who" | "change" | "where" | "pours">) {
+  return { who: s.who, change: s.change, where: s.where, pours: s.pours.map((p) => p.text) };
+}
+
+/** Make it land: Lexy's read of a situation — the core, the gap, their keepers, the moves. */
+export async function readSituation(s: Pick<LandSituation, "who" | "change" | "where" | "pours">): Promise<LandRead> {
+  const raw = await runTask<unknown>("land-read", landInput(s));
+  const read = normalizeLandRead(
+    raw,
+    s.pours.map((p) => p.text)
+  );
+  if (!read.core || !read.moves.length) throw new Error("Lexy couldn't read that one — try pouring out a little more.");
+  return read;
+}
+
+/** Make it land: score one rep — how well their own words will land with this person. */
+export async function scoreRep(
+  s: Pick<LandSituation, "who" | "change" | "where" | "pours" | "read">,
+  draft: string
+): Promise<LandRep> {
+  const d = draft.trim();
+  const raw = await runTask<unknown>("land-rep", { ...landInput(s), core: s.read?.core ?? "", draft: d });
+  const rep = normalizeLandRep(raw, d, new Date().toISOString());
+  if (!rep) throw new Error("Lexy couldn't score that one — try again.");
+  return rep;
 }
 
 /**
