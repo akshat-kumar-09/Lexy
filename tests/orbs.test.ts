@@ -92,10 +92,10 @@ describe("computeOrbs", () => {
     const now = at(15);
     const visits = {
       metaphors: { score: 20, at: now - 120 * DAY },
-      feeling: { score: 3, at: now - DAY },
+      sharpen: { score: 3, at: now - DAY },
     };
     const orbs = computeOrbs(ctx(now, { visits }));
-    assert.ok(byId(orbs, "feeling").weight > byId(orbs, "metaphors").weight);
+    assert.ok(byId(orbs, "sharpen").weight > byId(orbs, "metaphors").weight);
   });
 
   it("quiets Scribble once today's page is written", () => {
@@ -212,10 +212,10 @@ describe("the chart", () => {
 });
 
 describe("orbIdForLocation", () => {
-  it("maps routes to orbs, with Name a feeling at #feeling", () => {
+  it("maps routes to orbs, with Name a feeling counted for Articulate", () => {
     assert.equal(orbIdForLocation("/dive"), "dive");
     assert.equal(orbIdForLocation("/articulate"), "articulate");
-    assert.equal(orbIdForLocation("/articulate", "#feeling"), "feeling");
+    assert.equal(orbIdForLocation("/voice"), "voice");
     assert.equal(orbIdForLocation("/sharpen"), "sharpen");
     assert.equal(orbIdForLocation("/phrases"), "phrases");
     assert.equal(orbIdForLocation("/land"), "land");

@@ -26,7 +26,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   // Every visit feeds the planet sizes on Home.
   useEffect(() => {
-    const id = orbIdForLocation(pathname ?? "/", window.location.hash);
+    const id = orbIdForLocation(pathname ?? "/");
     if (id) recordVisit(id);
   }, [pathname, recordVisit]);
 

@@ -43,7 +43,7 @@ export function FeelingFinder() {
     setLoading(true);
     setError(null);
     setCopied(false);
-    recordVisit("feeling");
+    recordVisit("articulate");
     try {
       const r = await nameFeeling(text);
       setResult(r);

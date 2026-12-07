@@ -4,6 +4,7 @@ import { isLexyTask, type LexyTaskName } from "@/lib/lexyApi";
 import { LEXY_COACH_MODEL } from "@/lib/model";
 import { normalizeThreadList, threadsContextForPrompt } from "@/lib/threads";
 import { levelPromptBlock } from "@/lib/vocabLevels";
+import { OUTFITS, normalizeLook, outfitById, type Look } from "@/lib/voice";
 
 /**
  * Every Claude call Lexy makes, built on the server. The browser names a task and sends its
@@ -367,6 +368,72 @@ Rules:
 - Plain, warm British English unless they write otherwise. No markdown, no emojis.
 ${JSON_ONLY}`;
 
+const VOICE_FIT_SYSTEM = `You are Lexy's voice tailor: warm, perceptive and honest; never gushing, never corporate. Someone is finding their own voice in writing. From five "outfits" (styles of language, each shown as a short piece about the same evening) they chose what to wear today: one outfit, or up to three layered like clothes, the first underneath as the body of their voice, the next over it, and the last a touch on top. Now they write short pieces about their own life in it. Your job is to help the look become theirs: notice what is already uniquely them, where they are wearing the style like a costume, and the one alteration that would make it fit them better.
+
+You coach. You never ghostwrite: never rewrite their piece and never hand them a finished line to copy. Point at their own words.
+
+Return ONLY valid JSON matching this shape:
+{
+  "yours": 6,
+  "fits": ["phrases from their piece where the style and the person meet, copied word for word"],
+  "pulls": [{ "phrase": "a phrase copied word for word where the style is worn like a costume", "why": "one sentence: what feels borrowed or forced about it" }],
+  "signature": [{ "name": "a trait of THEIR voice, 2 to 5 words", "detail": "one sentence naming what they do, pointing at their own words" }],
+  "alteration": { "name": "the single change for their next piece, as a short imperative, 2 to 7 words", "why": "one or two sentences: why it would make the outfit fit them" }
+}
+
+"yours" is an integer from 1 to 10: how much this sounds like one particular person rather than the outfits, or anyone at all. Be honest; an inflated score teaches nothing.
+- 9-10: their own. You would know it was them with no name on it; the style serves them.
+- 7-8: almost theirs. The look fits, and their own turns of phrase show through.
+- 4-6: wearing it. Competent in the style, but much of it is borrowed or generic.
+- 1-3: borrowed. Imitating the example pieces, or generic writing anyone could have produced.
+
+Rules:
+- fits: 0 to 3 phrases, each copied EXACTLY from their piece.
+- pulls: 0 to 2, only real ones. If nothing pulls, return an empty list. Each phrase is copied EXACTLY.
+- signature: 1 to 3 traits that are theirs, not the outfits': habits of rhythm, imagery, humour, who they talk to, word choice, what they notice. Traits already found are listed below; when one shows up again, reuse its name exactly so it can grow stronger. Add a new trait only for something genuinely new.
+- alteration: exactly one, the highest-leverage change. Push toward them, never toward the example pieces: do not ask them to sound more like those pieces. With layers, judge whether the layers sit well together (a light touch on top should stay a touch).
+- Judge the voice, not the life: never comment on whether their experiences, opinions or feelings are right.
+- Plain, warm British English. No markdown, no emojis.
+${JSON_ONLY}`;
+
+const VOICE_NAME_SYSTEM = `You are Lexy's voice tailor. Someone has been finding their own voice in writing: they wore "outfits" (styles of language, sometimes layered) and wrote a number of short pieces about their own life, tailoring them until the voice became theirs. Now name the voice they have found, the way you would name a well-made garment: simple, specific and true to them, never grand.
+
+Return ONLY valid JSON matching this shape:
+{
+  "name": "their voice in 2 to 5 words, concrete and a little surprising, e.g. Linen with the sleeves rolled; never a cliche like authentic storyteller",
+  "line": "one sentence, said to them, describing how they sound at their best",
+  "traits": [{ "name": "2 to 5 words", "detail": "one sentence, pointing at their own words" }],
+  "lines": ["their best lines, copied word for word from their pieces"],
+  "next": "one sentence: the one thing to keep working on"
+}
+
+Rules:
+- traits: 3 to 5, the ones most consistently theirs across the pieces, not traits of the outfit.
+- lines: 2 to 4, each copied EXACTLY from one of their pieces, under 30 words each.
+- The name may borrow from the look they wear most, but should say how they have made it theirs.
+- Never write new lines for them. Plain, warm British English. No markdown, no emojis.
+${JSON_ONLY}`;
+
+const VOICE_MIRROR_SYSTEM = `You are Lexy's voice tailor, holding up a mirror. Someone isn't sure which "outfit" of language is theirs, so they wrote first, the way they normally write. Read it and tell them what they are already wearing, across five outfits:
+
+${OUTFITS.map((o) => `- ${o.id}: ${o.name} (${o.garment.toLowerCase()}). ${o.feel} Cut: ${o.cut.join("; ")}.`).join("\n")}
+
+Return ONLY valid JSON matching this shape:
+{
+  "blend": [{ "outfit": "linen", "share": 60, "evidence": ["their own words that show it, copied word for word"] }],
+  "read": "one or two warm sentences, said to them: what they already wear, and what is theirs beyond any outfit",
+  "look": ["linen", "denim"],
+  "why": "one sentence: why this look would suit them"
+}
+
+Rules:
+- blend: only outfits genuinely present, as whole-number shares adding up to 100, largest first. Most writing is mostly one outfit with a little of one or two others; don't spread it evenly to be kind.
+- evidence: 0 to 2 phrases per outfit, each copied EXACTLY from their piece.
+- look: one to three outfit ids to wear next, the first underneath (the body of their voice) and the last on top. Usually their strongest outfit first; add a layer only if it is clearly present or would clearly help.
+- outfit values are exactly one of: ${OUTFITS.map((o) => o.id).join(", ")}.
+- Judge the voice, not the life. Never rewrite their piece. Plain, warm British English. No markdown, no emojis.
+${JSON_ONLY}`;
+
 /* ---------- Input checks ---------- */
 
 class TaskInputError extends Error {}
@@ -388,6 +455,12 @@ const LIMITS = {
   landPours: 24_000,
   landRep: 3000,
   landCore: 400,
+  /** Your voice: a fitting, the moment it's about, and everything sent to name the voice. */
+  voicePiece: 3000,
+  voiceMoment: 200,
+  voiceTraits: 12,
+  voicePieces: 8,
+  voiceAll: 20_000,
   imageChars: 4_200_000,
   /** Arrays longer than this are refused outright rather than trimmed. */
   rawList: 3000,
@@ -787,6 +860,115 @@ function landRep(input: Record<string, unknown>): BuiltLexyTask {
   };
 }
 
+/* ---------- Your voice ---------- */
+
+const LAYER_ROLES = ["underneath: the body of their voice", "over it", "a touch on top"];
+
+/** What they're wearing, layer by layer, with each outfit's cut and example piece. */
+function lookBlock(look: Look): string {
+  const head =
+    look.length === 1
+      ? `What they're wearing: ${outfitById(look[0]).name}.`
+      : `What they're wearing, in layers: ${look.map((id, i) => `${outfitById(id).name} (${LAYER_ROLES[i]})`).join("; ")}.`;
+  const layers = look.map((id) => {
+    const o = outfitById(id);
+    return [
+      `${o.name} (${o.garment.toLowerCase()}): "${o.feel}"`,
+      `How it's cut:\n${o.cut.map((c) => `- ${c}`).join("\n")}`,
+      `Its example piece, for reference only (they are not meant to copy it):\n"""${o.piece}"""`,
+    ].join("\n");
+  });
+  return [head, ...layers].join("\n\n");
+}
+
+/** The traits of their voice found so far, as Lexy last described them. */
+function voiceTraits(v: unknown): string {
+  const lines = list(v)
+    .slice(0, LIMITS.voiceTraits)
+    .map((t) => {
+      const o = (t && typeof t === "object" ? t : {}) as Record<string, unknown>;
+      const name = typeof o.name === "string" ? o.name.replace(CONTROL_CHARS, "").replace(/\s+/g, " ").trim().slice(0, 60) : "";
+      const detail = typeof o.detail === "string" ? o.detail.replace(CONTROL_CHARS, "").replace(/\s+/g, " ").trim().slice(0, 300) : "";
+      const seen = typeof o.seen === "number" && o.seen > 1 ? ` (seen ${Math.min(99, Math.floor(o.seen))} times)` : "";
+      return name ? `- ${name}${seen}: ${detail}` : "";
+    })
+    .filter(Boolean);
+  return lines.length ? lines.join("\n") : "(none yet)";
+}
+
+/** The look comes as outfit ids, checked against Lexy's own five; the text is always Lexy's. */
+function lookOf(input: Record<string, unknown>): Look {
+  const look = normalizeLook(Array.isArray(input.look) ? input.look : [input.outfit]);
+  if (!look.length) throw new TaskInputError("Pick something to wear first.");
+  return look;
+}
+
+function voiceFit(input: Record<string, unknown>): BuiltLexyTask {
+  const look = lookOf(input);
+  const draft = text(input.draft, LIMITS.voicePiece, "piece");
+  const moment = optionalText(input.moment, LIMITS.voiceMoment, "moment");
+  return {
+    task: "voice-fit",
+    system: VOICE_FIT_SYSTEM,
+    content: [
+      lookBlock(look),
+      `Traits of their own voice found so far:\n${voiceTraits(input.traits)}`,
+      `What they chose to write about: ${moment || "(a moment of their own)"}`,
+      `Their piece:\n"""${draft}"""`,
+    ].join("\n\n"),
+    maxTokens: 4000,
+    output: "json",
+    model: LEXY_COACH_MODEL,
+    effort: "low",
+    cost: 2,
+  };
+}
+
+function voiceName(input: Record<string, unknown>): BuiltLexyTask {
+  const look = lookOf(input);
+  // Their newest pieces, as many as fit.
+  const all = list(input.pieces)
+    .map((p) => (typeof p === "string" ? p.replace(CONTROL_CHARS, "").trim().slice(0, LIMITS.voicePiece) : ""))
+    .filter(Boolean)
+    .slice(0, LIMITS.voicePieces);
+  const pieces: string[] = [];
+  let total = 0;
+  for (const p of all) {
+    if (total + p.length > LIMITS.voiceAll) break;
+    pieces.push(p);
+    total += p.length;
+  }
+  if (!pieces.length) throw new TaskInputError("Write a few pieces in your outfit first.");
+  return {
+    task: "voice-name",
+    system: VOICE_NAME_SYSTEM,
+    content: [
+      `The look they wear most. ${lookBlock(look)}`,
+      `Traits of their own voice found over their fittings:\n${voiceTraits(input.traits)}`,
+      `Their pieces, newest first:\n\n${pieces.map((p, i) => `--- ${i + 1} ---\n${p}`).join("\n\n")}`,
+    ].join("\n\n"),
+    maxTokens: 6000,
+    output: "json",
+    model: LEXY_COACH_MODEL,
+    effort: "medium",
+    cost: 3,
+  };
+}
+
+function voiceMirror(input: Record<string, unknown>): BuiltLexyTask {
+  const draft = text(input.draft, LIMITS.voicePiece, "piece");
+  return {
+    task: "voice-mirror",
+    system: VOICE_MIRROR_SYSTEM,
+    content: `What they wrote, the way they normally write:\n"""${draft}"""`,
+    maxTokens: 4000,
+    output: "json",
+    model: LEXY_COACH_MODEL,
+    effort: "low",
+    cost: 2,
+  };
+}
+
 /** Turn a named task and its inputs into the exact Claude request Lexy makes — or say why not. */
 export function buildLexyTask(task: unknown, rawInput: unknown): LexyTaskBuild {
   if (!isLexyTask(task)) return { error: "Unknown task." };
@@ -818,6 +1000,12 @@ export function buildLexyTask(task: unknown, rawInput: unknown): LexyTaskBuild {
         return landRead(input);
       case "land-rep":
         return landRep(input);
+      case "voice-fit":
+        return voiceFit(input);
+      case "voice-name":
+        return voiceName(input);
+      case "voice-mirror":
+        return voiceMirror(input);
     }
   } catch (e) {
     if (e instanceof TaskInputError) return { error: e.message };
