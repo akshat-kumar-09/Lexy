@@ -13,6 +13,17 @@ import {
   type LandSituation,
 } from "@/lib/land";
 import { normalizePhraseLadder, type PhraseLadderResult } from "@/lib/phraseLadder";
+import {
+  mostWornLook,
+  normalizeFitting,
+  normalizeMirror,
+  normalizeNamedVoice,
+  type Look,
+  type MirrorRead,
+  type NamedVoice,
+  type VoiceFitting,
+  type VoiceTrait,
+} from "@/lib/voice";
 import { clampVocabLevel } from "@/lib/vocabLevels";
 import type {
   DeepDiveResult,
@@ -499,4 +510,47 @@ export async function findPhraseLadder(line: string, target: string): Promise<Ph
   const result = normalizePhraseLadder(raw, l, t);
   if (!result.rungs.length) throw new Error("Lexy couldn't find substitutes for that — try tapping fewer words.");
   return result;
+}
+
+/** One fitting: Lexy reads a piece written in today's look for what is already theirs. */
+export async function fitVoice(f: {
+  look: Look;
+  moment: string;
+  draft: string;
+  traits: VoiceTrait[];
+}): Promise<VoiceFitting> {
+  const draft = f.draft.trim();
+  const raw = await runTask<unknown>("voice-fit", {
+    look: f.look,
+    moment: f.moment,
+    draft,
+    traits: f.traits.map(({ name, detail, seen }) => ({ name, detail, seen })),
+  });
+  const fitting = normalizeFitting(raw, { look: f.look, moment: f.moment, draft }, new Date().toISOString());
+  if (!fitting) throw new Error("Lexy couldn't read that one — try again.");
+  return fitting;
+}
+
+/** Name the voice they've found, from their fittings (newest first). */
+export async function nameVoice(v: { traits: VoiceTrait[]; fittings: Pick<VoiceFitting, "draft" | "look">[] }): Promise<NamedVoice> {
+  const look = mostWornLook(v.fittings);
+  if (!look) throw new Error("Do a fitting or two first.");
+  const drafts = v.fittings.map((f) => f.draft).slice(0, 8);
+  const raw = await runTask<unknown>("voice-name", {
+    look,
+    traits: v.traits.map(({ name, detail, seen }) => ({ name, detail, seen })),
+    pieces: drafts,
+  });
+  const voice = normalizeNamedVoice(raw, { look, drafts, fittings: v.fittings.length }, new Date().toISOString());
+  if (!voice) throw new Error("Lexy couldn't name it this time — try again.");
+  return voice;
+}
+
+/** The mirror: what they're already wearing, from something they wrote the way they normally write. */
+export async function mirrorVoice(draft: string): Promise<MirrorRead> {
+  const d = draft.trim();
+  const raw = await runTask<unknown>("voice-mirror", { draft: d });
+  const read = normalizeMirror(raw, d, new Date().toISOString());
+  if (!read) throw new Error("Lexy couldn't read that one — try a few more lines.");
+  return read;
 }

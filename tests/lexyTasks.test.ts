@@ -43,12 +43,15 @@ describe("Lexy's server-side tasks", () => {
       "phrase-ladder": { line: "I want Lexy to be a masterpiece.", target: "masterpiece" },
       "land-read": { who: "My boss", pours: ["I need him to see the scanner saves weeks."] },
       "land-rep": { who: "My boss", pours: ["The scanner saves weeks."], draft: "Can I show you something?" },
+      "voice-fit": { look: ["wool", "tailored"], moment: "A meal you still remember.", draft: "Dal at my nani's. Too much salt.", traits: [] },
+      "voice-name": { look: ["denim"], traits: [{ name: "Deadpan endings", detail: "x", seen: 2 }], pieces: ["One.", "Two."] },
+      "voice-mirror": { draft: "Dal at my nani's. Too much salt. Nobody said a word." },
     };
     for (const task of LEXY_TASKS) {
       const b = built(task, inputs[task]);
       assert.doesNotMatch(JSON.stringify(b), /"temperature"/, task);
-      if (task.startsWith("land-")) {
-        // Coaching someone through a hard conversation gets the stronger model and room to think.
+      if (task.startsWith("land-") || task.startsWith("voice-")) {
+        // Coaching someone's expression or voice gets the stronger model and room to think.
         assert.equal(b.model, LEXY_COACH_MODEL, task);
         assert.ok(b.maxTokens > 0 && b.maxTokens <= 8000, task);
       } else {

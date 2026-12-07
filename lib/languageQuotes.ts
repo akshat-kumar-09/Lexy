@@ -17,6 +17,8 @@ export const ESSENCE_BY_PATH: Record<string, string> = {
   "/phrases": "“Mend your speech a little, lest it may mar your fortunes.” — King Lear",
   "/land":
     "What you mean is half the message; what they hear is the other half — and only the second half changes anything.",
+  "/voice":
+    "A voice isn't found by copying one; it's tailored, a few lines at a time, until the words fit the person wearing them.",
   "/lexicon":
     "A lexicon you curate is a portrait of your mind: what you keep close is what you are willing to see clearly.",
   "/scribble":

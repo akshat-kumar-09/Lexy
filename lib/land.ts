@@ -7,6 +7,8 @@
  * Shared by the server (lib/lexyTasks.ts) and the browser, so nothing here touches either.
  */
 
+import { cleanText, exactPhrases } from "@/lib/quoting";
+
 export const LAND_CHANGES = ["understand", "believe", "feel", "act"] as const;
 export type LandChange = (typeof LAND_CHANGES)[number];
 
@@ -92,31 +94,7 @@ export interface LandSituation {
 /** A rep at or above this is ready to say. */
 export const LANDS_READY = 8;
 
-const str = (v: unknown, max = 600) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
-
-const squash = (s: string) =>
-  s
-    .toLowerCase()
-    .replace(/[‘’]/g, "'")
-    .replace(/[“”]/g, '"')
-    .replace(/\s+/g, " ")
-    .trim();
-
-/** Phrases that really are in what they wrote (allowing for spacing, case and curly quotes). */
-function exactPhrases(v: unknown, source: string, max: number): string[] {
-  const hay = squash(source);
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const item of Array.isArray(v) ? v : []) {
-    const p = str(item, 240).replace(/^["“'‘]+|["”'’]+$/g, "");
-    const k = squash(p);
-    if (!p || seen.has(k) || !hay.includes(k)) continue;
-    seen.add(k);
-    out.push(p);
-    if (out.length >= max) break;
-  }
-  return out;
-}
+const str = cleanText;
 
 function move(v: unknown): LandMove | null {
   const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;

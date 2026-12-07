@@ -16,7 +16,7 @@ import type { LexiconData, WordSource } from "@/lib/types";
 export type OrbId =
   | "dive"
   | "metaphors"
-  | "feeling"
+  | "voice"
   | "sharpen"
   | "phrases"
   | "articulate"
@@ -37,7 +37,7 @@ export interface OrbDef {
   ink: string;
 }
 
-/** All in Lexy's own palette — ink, gold, umber, graphite, oxblood, sand, parchment, copper, champagne. */
+/** All in Lexy's own palette — ink, gold, umber, graphite, oxblood, sand, parchment, copper, plum, champagne. */
 export const ORBS: readonly OrbDef[] = [
   {
     id: "dive",
@@ -62,15 +62,15 @@ export const ORBS: readonly OrbDef[] = [
     ink: "#FBF6EC",
   },
   {
-    id: "feeling",
-    href: "/articulate#feeling",
-    label: "Name a feeling",
-    tagline: "Find the exact word",
-    hi: "#B59A7C",
-    core: "#5C4632",
-    rim: "#21170E",
-    glow: "rgba(92,70,50,0.18)",
-    ink: "#F5EFE0",
+    id: "voice",
+    href: "/voice",
+    label: "Your voice",
+    tagline: "Five outfits, one you",
+    hi: "#C9AAB4",
+    core: "#6B4A5A",
+    rim: "#24161D",
+    glow: "rgba(107,74,90,0.2)",
+    ink: "#FBF6EC",
   },
   {
     id: "sharpen",
@@ -98,7 +98,7 @@ export const ORBS: readonly OrbDef[] = [
     id: "articulate",
     href: "/articulate",
     label: "Articulate",
-    tagline: "Tone, body and breath",
+    tagline: "Name a feeling, then say it",
     hi: "#F1E4CB",
     core: "#B89C74",
     rim: "#5A4630",
@@ -147,10 +147,9 @@ export function orbById(id: OrbId): OrbDef {
   return ORBS.find((o) => o.id === id)!;
 }
 
-/** Which orb a route belongs to. Name a feeling lives on Articulate, at #feeling. */
-export function orbIdForLocation(pathname: string, hash = ""): OrbId | null {
+/** Which orb a route belongs to. Name a feeling lives on Articulate, so it's Articulate's too. */
+export function orbIdForLocation(pathname: string): OrbId | null {
   const path = pathname.replace(/\/$/, "") || "/";
-  if (path === "/articulate") return hash === "#feeling" ? "feeling" : "articulate";
   return ORBS.find((o) => o.href === path)?.id ?? null;
 }
 
@@ -187,7 +186,7 @@ const SOURCE_ORB: Record<WordSource, OrbId> = {
   metaphor: "metaphors",
   daily: "metaphors",
   scribble: "scribble",
-  articulate: "feeling",
+  articulate: "articulate",
   sharpen: "sharpen",
   phrases: "phrases",
 };
@@ -258,6 +257,9 @@ export function computeOrbs(ctx: OrbContext): OrbState[] {
     const v = ctx.visits?.[def.id];
     if (v) usage[def.id] += decayed(v.score, v.at, now);
   }
+  // Name a feeling had its own planet once; its habits now count for Articulate, where it lives.
+  const feeling = (ctx.visits as Record<string, { score: number; at: number } | undefined> | undefined)?.feeling;
+  if (feeling) usage.articulate += decayed(feeling.score, feeling.at, now);
   for (const w of words) {
     const id = SOURCE_ORB[w.source];
     if (id) keptHere[id] += 1;
@@ -314,9 +316,12 @@ export function computeOrbs(ctx: OrbContext): OrbState[] {
             : { amount: 0.45, line: "Today's metaphors are waiting" }
         );
         break;
-      case "feeling":
-        if (evening) pulls.push({ amount: 0.4, line: "Evening — name what today felt like" });
+      case "voice": {
+        const last = ctx.visits?.voice?.at;
+        if (last == null || localISODate(last) !== today)
+          pulls.push({ amount: 0.3, line: "What are you wearing today?" });
         break;
+      }
       case "scribble":
         if (scribbledToday) pulls.push({ amount: -0.2, line: "Today's page is written" });
         else if (morning) pulls.push({ amount: 0.7, line: "Morning — a blank page is waiting" });
@@ -333,6 +338,7 @@ export function computeOrbs(ctx: OrbContext): OrbState[] {
         );
         break;
       case "articulate":
+        if (evening) pulls.push({ amount: 0.4, line: "Evening — name what today felt like" });
         break;
     }
 

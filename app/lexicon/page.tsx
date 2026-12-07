@@ -3,6 +3,7 @@
 import { IPA } from "@/components/IPA";
 import { RateBar } from "@/components/RateBar";
 import { VocabLevelBadge } from "@/components/VocabLevelBadge";
+import { VoiceEntry } from "@/components/YourVoice";
 import { useLexicon } from "@/lib/store";
 import type { LexiconWord } from "@/lib/types";
 import { FAVOURITE_THRESHOLD, NOT_FOR_ME_BELOW } from "@/lib/lexyCopy";
@@ -75,6 +76,8 @@ export default function LexiconPage() {
           laptop. You can always download a .txt or .json backup below.
         </p>
       </div>
+
+      <VoiceEntry />
 
       {sorted.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-[#EDE8E0] bg-white/80 px-8 py-20 text-center">
