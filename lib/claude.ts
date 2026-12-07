@@ -5,6 +5,7 @@ import {
   type LexyTaskName,
 } from "@/lib/lexyApi";
 import { lexyFetch } from "@/lib/authFetch";
+import { normalizeRecallCheck, type RecallItem } from "@/lib/today";
 import {
   normalizeLandRead,
   normalizeLandRep,
@@ -553,4 +554,21 @@ export async function mirrorVoice(draft: string): Promise<MirrorRead> {
   const read = normalizeMirror(raw, d, new Date().toISOString());
   if (!read) throw new Error("Lexy couldn't read that one — try a few more lines.");
   return read;
+}
+
+/**
+ * Today's words, brought back: Lexy reads how each sits in their own sentence. Each word goes with
+ * its meaning and the rating they gave it, so Lexy can hold the words they love to a higher bar.
+ */
+export async function checkRecall(
+  items: { word: string; sentence: string; definition: string; rating: number }[]
+): Promise<RecallItem[]> {
+  const written = items.filter((it) => it.sentence.trim());
+  const raw = await runTask<unknown>("today-recall", {
+    items: written.map((it) => ({ word: it.word, sentence: it.sentence.trim(), definition: it.definition, rating: it.rating })),
+  });
+  return normalizeRecallCheck(
+    raw,
+    items.map((it) => ({ word: it.word, sentence: it.sentence }))
+  );
 }

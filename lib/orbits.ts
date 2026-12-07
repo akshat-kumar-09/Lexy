@@ -40,6 +40,8 @@ export interface NameStyle {
   lineSize: number;
   /** With room to spare, a planet's line sits under its name. */
   withLine: boolean;
+  /** The power it's the best at, in small italics under its name. */
+  power?: boolean;
 }
 
 export interface OrbitPlan {
@@ -95,19 +97,31 @@ export function labelLines(label: string, split: boolean): string[] {
   return at < 0 ? [label] : [label.slice(0, at), label.slice(at + 1)];
 }
 
+/**
+ * The Moon circles Earth on a flattened orbit, like the arm of an orrery, passing in front of
+ * Earth and behind it: `d` from Earth's centre, `mr` its radius, and `flat` how far the orbit is
+ * squashed top to bottom.
+ */
+export function moonOrbit(r: number): { d: number; mr: number; flat: number } {
+  const mr = Math.max(7, r * 0.34);
+  return { d: r + 5 + mr, mr, flat: 0.3 };
+}
+
 /** A planet of radius `r` with its name (and, when roomy, its line) hanging beneath it. */
-export function planetFootprint(r: number, lines: string[], name: NameStyle, ringed: boolean): Footprint {
+export function planetFootprint(r: number, lines: string[], name: NameStyle, ringed: boolean, moon = false): Footprint {
   const nameW = Math.max(0, ...lines.map((l) => l.length * CHAR_W * name.size));
   const nameLines = Math.max(lines.length, nameW > name.maxW ? 2 : 1);
   const width = name.withLine ? name.maxW : Math.min(nameW, name.maxW);
-  const labelH = nameLines * name.size * 1.15 + (name.withLine ? 4 + 2 * name.lineSize * 1.35 : 0);
+  const labelH =
+    nameLines * name.size * 1.15 + (name.power ? 2 + name.lineSize * 1.3 : 0) + (name.withLine ? 4 + 2 * name.lineSize * 1.35 : 0);
   const bottom = r + 6 + labelH;
   const half = width / 2 + 3;
   // The rounding reaches the label's corners from a box this far in.
   const slack = r / Math.SQRT2;
+  const m = moon ? moonOrbit(r) : null;
   return {
-    hw: Math.max(0, half - slack, ringed ? r * 0.62 + 2 : 0),
-    up: 0,
+    hw: Math.max(0, half - slack, ringed ? r * 0.62 + 2 : 0, m ? m.d + m.mr - r + 1 : 0),
+    up: m ? Math.max(0, m.d * m.flat + m.mr - r + 1) : 0,
     dn: Math.max(0, bottom - slack),
     rho: r,
   };

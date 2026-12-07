@@ -194,3 +194,42 @@ describe("planet names", () => {
     assert.ok(ringed.hw > plain.hw);
   });
 });
+
+describe("Home's solar system", () => {
+  it("fits six planets, Earth's Moon and Saturn's rings, with each planet's power, on every screen", async () => {
+    const { EARTH, HOME_ORBIT, RINGED } = await import("../lib/orbs");
+    const { planetOfOrb } = await import("../lib/planets");
+    const home = ORBS.filter((o) => o.id === SUN || HOME_ORBIT.includes(o.id));
+    const sunAt = home.findIndex((o) => o.id === SUN);
+    const name: NameStyle = { ...COMPACT, power: true };
+    for (const [w, h] of [
+      [375, 447],
+      [390, 560],
+      [430, 700],
+      [1024, 600],
+    ] as [number, number][]) {
+      const bodies = chartBodyRadii(home.map((o) => (o.id === SUN ? 1.3 : 1.4)), w, h, sunAt);
+      const planets = home.map((o, i) => ({ o, i })).filter(({ o }) => o.id !== SUN);
+      const lines = planets.map(({ o }) => labelLines(planetOfOrb(o.id)!.name, true));
+      const short = Math.min(w, h);
+      const rooms = (s: number) => ({
+        sun: sunFootprint(orreryRadius(bodies[sunAt], true, short, s)),
+        planets: planets.map(({ o, i }, k) =>
+          planetFootprint(orreryRadius(bodies[i], false, short, s), lines[k], name, o.id === RINGED, o.id === EARTH)
+        ),
+      });
+      const plan = planOrbits(w, h, planets.length, rooms);
+      assert.ok(plan.clear, `clear at ${w}×${h}`);
+      assert.ok(plan.scale >= 0.7, `planets stay a good size at ${w}×${h} (scale ${plan.scale.toFixed(2)})`);
+      const { gap, edge } = closest(plan, rooms(plan.scale), w, h);
+      assert.ok(gap >= 5 && edge >= 11, `${w}×${h}: gap ${gap.toFixed(1)}, edge ${edge.toFixed(1)}`);
+    }
+  });
+
+  it("gives Earth room for its Moon on either side", () => {
+    const plain = planetFootprint(30, ["Earth"], COMPACT, false);
+    const withMoon = planetFootprint(30, ["Earth"], COMPACT, false, true);
+    assert.ok(withMoon.hw > plain.hw + 20);
+    assert.ok(withMoon.up >= 0 && withMoon.dn === plain.dn);
+  });
+});

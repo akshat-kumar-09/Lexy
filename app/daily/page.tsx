@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-/** Old path; bookmarks still work. */
+/** Old path; bookmarks still work. The daily session lives at Today now. */
 export default function DailyRedirectPage() {
-  redirect("/metaphors");
+  redirect("/today");
 }

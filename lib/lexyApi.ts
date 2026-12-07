@@ -20,6 +20,7 @@ export const LEXY_TASKS = [
   "voice-fit",
   "voice-name",
   "voice-mirror",
+  "today-recall",
 ] as const;
 
 export type LexyTaskName = (typeof LEXY_TASKS)[number];
