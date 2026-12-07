@@ -27,6 +27,12 @@ type Props = {
   /** Let digits typed anywhere on the page (outside text fields) set the rating — for the one open word card. */
   captureTyping?: boolean;
   disabled?: boolean;
+  /** Shown before anything is rated, in place of the line about taste. */
+  hint?: string;
+  /** What the two ends of the bar mean. */
+  ends?: [string, string];
+  /** Whether a high rating reads as a favourite — true for words. */
+  favourites?: boolean;
 };
 
 const SIZES = {
@@ -45,6 +51,9 @@ export function RateBar({
   label = "Your rating",
   captureTyping = false,
   disabled = false,
+  hint = "Every rating teaches Lexy your taste",
+  ends = ["1 · not for me", "love it · 10"],
+  favourites = true,
 }: Props) {
   const s = SIZES[size];
   const pad = s.thumb / 2;
@@ -212,7 +221,7 @@ export function RateBar({
 
   const f = shown !== null ? fractionFromRating(shown) : 0;
   const at = `calc(${pad}px + ${f} * (100% - ${pad * 2}px))`;
-  const favourite = shown !== null && shown >= FAVOURITE_THRESHOLD;
+  const favourite = favourites && shown !== null && shown >= FAVOURITE_THRESHOLD;
 
   let status: React.ReactNode;
   if (dragging || typing) {
@@ -226,7 +235,7 @@ export function RateBar({
   } else if (value === null) {
     status = (
       <span className="italic text-[#8B7355]">
-        Every rating teaches Lexy your taste
+        {hint}
         {captureTyping && <span className="hidden [@media(pointer:fine)]:inline"> · or type 9.9</span>}
       </span>
     );
@@ -342,8 +351,8 @@ export function RateBar({
       </div>
 
       <div className="mt-1.5 flex justify-between text-[10px] font-medium text-[#B0A898]" aria-hidden>
-        <span>1 · not for me</span>
-        <span>love it · 10</span>
+        <span>{ends[0]}</span>
+        <span>{ends[1]}</span>
       </div>
     </div>
   );

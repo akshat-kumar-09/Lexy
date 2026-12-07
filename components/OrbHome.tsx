@@ -1,11 +1,17 @@
 "use client";
 
 import { NavAuthMobile } from "@/components/NavAuth";
+import { DayStars, MoonGlyph, TodayChip } from "@/components/Sky";
 import { openIntro } from "@/lib/introStorage";
 import {
+  EARTH,
+  HOME_ORBIT,
+  MOON,
   ORBS,
+  RINGED,
   SUN,
   computeOrbs,
+  localISODate,
   chartBodyRadii,
   constellationLines,
   hashString,
@@ -19,6 +25,7 @@ import {
   ORBIT_PERIOD,
   beltsFor,
   labelLines,
+  moonOrbit,
   orbitPoint,
   orreryRadius,
   orreryTime,
@@ -29,8 +36,10 @@ import {
   type NameStyle,
   type OrbitPlan,
 } from "@/lib/orbits";
+import { moonPhase, moonPhaseName, planetOfOrb, type Planet } from "@/lib/planets";
 import { dismissSetupHint, isSetupHintDismissed } from "@/lib/setupStorage";
 import { useLexicon, useOrbUsage, useTasteGridBatch } from "@/lib/store";
+import { useToday } from "@/lib/todayStore";
 import type { LexiconWord } from "@/lib/types";
 import { motion, useReducedMotion } from "framer-motion";
 import Link from "next/link";
@@ -117,7 +126,7 @@ function useFrameLoop(active: boolean, fps: number, frame: (nowMs: number) => vo
 
 /** How a planet's name is set beneath it. */
 function nameStyle(roomy: boolean): NameStyle {
-  return { size: roomy ? 15 : 13.5, maxW: roomy ? 150 : 96, lineSize: 11, withLine: roomy };
+  return { size: roomy ? 15 : 13.5, maxW: roomy ? 150 : 96, lineSize: 11, withLine: roomy, power: true };
 }
 
 /**
@@ -137,10 +146,12 @@ function chartLayout(orbs: OrbState[], w: number, h: number, ringed: OrbId) {
   const planets = orbs.map((o, i) => ({ o, i })).filter(({ o }) => o.id !== SUN);
   const plan = (roomy: boolean) => {
     const name = nameStyle(roomy);
-    const lines = planets.map(({ o }) => labelLines(o.def.label, !roomy));
+    const lines = planets.map(({ o }) => labelLines(homeName(o.id), !roomy));
     return planOrbits(w, h, planets.length, (scale) => ({
       sun: sunFootprint(radius(sunAt, scale)),
-      planets: planets.map(({ o, i }, k) => planetFootprint(radius(i, scale), lines[k], name, o.id === ringed)),
+      planets: planets.map(({ o, i }, k) =>
+        planetFootprint(radius(i, scale), lines[k], name, o.id === ringed, o.id === EARTH)
+      ),
     }));
   };
   let roomy = short >= 600;
@@ -156,10 +167,22 @@ function chartLayout(orbs: OrbState[], w: number, h: number, ringed: OrbId) {
     ...o,
     r: radius(i, chosen.scale),
     slot: planets.findIndex((p) => p.i === i),
-    lines: labelLines(o.def.label, !roomy),
+    lines: labelLines(homeName(o.id), !roomy),
   }));
   return { plan: chosen, roomy, placed, belts: beltsFor(chosen) };
 }
+
+/** On Home a planet goes by its planet's name; the sun keeps the name of your words. */
+function homeName(id: OrbId): string {
+  return id === SUN ? orbLabel(id) : (planetOfOrb(id)?.name ?? orbLabel(id));
+}
+
+function orbLabel(id: OrbId): string {
+  return ORBS.find((o) => o.id === id)?.label ?? id;
+}
+
+/** Seconds for the Moon to go once round Earth. */
+const MOON_PERIOD = 40;
 
 function mix(a: Point, b: Point, k: number): Point {
   return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k };
@@ -187,7 +210,10 @@ export function OrbHome() {
   const scribbles = useLexicon((s) => s.scribble_rewrites);
   const visits = useOrbUsage((s) => s.visits);
   const grid = useTasteGridBatch((s) => s.tasteGridBatch);
+  const todayDays = useToday((s) => s.days);
+  const weekNames = useToday((s) => s.names);
   const now = useClock();
+  const today = now == null ? null : localISODate(now);
   const [rootRef, rootSize] = useElementSize<HTMLDivElement>();
   const [fieldRef, size] = useElementSize<HTMLDivElement>();
   const router = useRouter();
@@ -213,16 +239,16 @@ export function OrbHome() {
     [now, words, metaphorHistory, scribbles, visits, grid]
   );
 
-  /** The planet you spend the most time on wears a ring; until there is one, Deep Dive does. */
-  const ringed = useMemo<OrbId>(() => {
-    const planets = (orbs ?? []).filter((o) => o.id !== SUN);
-    const top = planets.reduce<OrbState | null>((a, o) => (!a || o.usage > a.usage ? o : a), null);
-    return top && top.usage > 0 ? top.id : "dive";
-  }, [orbs]);
+  /** Saturn wears its rings. */
+  const ringed = RINGED;
+  /** The planets on the orbit, and the sun. The Moon circles Earth; Scribble lives on the Moon's page. */
+  const homeOrbs = useMemo(() => orbs?.filter((o) => o.id === SUN || HOME_ORBIT.includes(o.id)) ?? null, [orbs]);
+  const moonState = useMemo(() => orbs?.find((o) => o.id === MOON) ?? null, [orbs]);
+  const phase = now == null ? 0 : moonPhase(now);
 
   const layout = useMemo(
-    () => (!orbs || !size || size.w < 80 || size.h < 80 ? null : chartLayout(orbs, size.w, size.h, ringed)),
-    [orbs, size, ringed]
+    () => (!homeOrbs || !size || size.w < 80 || size.h < 80 ? null : chartLayout(homeOrbs, size.w, size.h, ringed)),
+    [homeOrbs, size, ringed]
   );
 
   useEffect(() => {
@@ -239,6 +265,10 @@ export function OrbHome() {
   const register = useCallback((id: OrbId, el: HTMLDivElement | null) => {
     if (el) bodies.current.set(id, el);
     else bodies.current.delete(id);
+  }, []);
+  const moonEl = useRef<HTMLDivElement | null>(null);
+  const registerMoon = useCallback((el: HTMLDivElement | null) => {
+    moonEl.current = el;
   }, []);
 
   function place(nowMs: number) {
@@ -266,6 +296,15 @@ export function OrbHome() {
       if (o.slot >= 0 && (relight || !el.dataset.lit)) {
         el.dataset.lit = "1";
         lightFrom(el, p, sun);
+      }
+      if (o.id === EARTH && moonEl.current) {
+        // The Moon swings round Earth like an orrery's arm: in front below, behind above.
+        const m = moonOrbit(o.r);
+        const th = (t / MOON_PERIOD) * Math.PI * 2;
+        const mx = Math.cos(th) * m.d;
+        const my = Math.sin(th) * m.d * m.flat;
+        moonEl.current.style.transform = `translate3d(${(o.r + mx).toFixed(2)}px, ${(o.r + my).toFixed(2)}px, 0)`;
+        moonEl.current.style.zIndex = Math.sin(th) >= 0 ? "3" : "0";
       }
     }
   }
@@ -350,6 +389,7 @@ export function OrbHome() {
 
       <nav ref={fieldRef} aria-label="Lexy's planets — ways to grow your language" className="relative z-10 min-h-[24rem] flex-1">
         {layout && size && <Orbits plan={layout.plan} belts={layout.belts} w={size.w} h={size.h} />}
+        {size && today && <DayStars days={todayDays} names={weekNames} w={size.w} h={size.h} today={today} />}
         {layout?.placed.map((o, i) => (
           <Planet
             key={o.id}
@@ -358,6 +398,12 @@ export function OrbHome() {
             isSun={o.id === SUN}
             roomy={layout.roomy}
             ringed={o.id === ringed}
+            planet={o.id === SUN ? null : planetOfOrb(o.id)}
+            moon={
+              o.id === EARTH && moonState
+                ? { phase, line: moonState.line, href: moonState.def.href, register: registerMoon }
+                : undefined
+            }
             favourites={o.id === SUN ? favourites : undefined}
             hidden={bloom?.id === o.id}
             onOpen={open}
@@ -366,10 +412,10 @@ export function OrbHome() {
         ))}
       </nav>
 
-      <footer className="relative z-10 space-y-1.5 px-6 pb-[calc(4.75rem+env(safe-area-inset-bottom))] pt-3 text-center sm:pb-9">
-        <p className="font-serif text-[15px] italic text-[#8B7355]">Language is the dress of thought.</p>
+      <footer className="relative z-10 space-y-2 px-6 pb-[calc(4.75rem+env(safe-area-inset-bottom))] pt-2 text-center sm:pb-9">
+        {today && <TodayChip days={todayDays} date={today} />}
         {earlyDays && (
-          <p className="text-[11px] text-[#B0A898]">Each planet grows as you use it. The words you keep become your stars.</p>
+          <p className="text-[11px] text-[#B0A898]">Each planet is the best at one power of language. Tap one to land on it.</p>
         )}
         {showTour && (
           <p className="text-[11px] text-[#B0A898]">
@@ -701,6 +747,8 @@ function Planet({
   isSun,
   roomy,
   ringed,
+  planet,
+  moon,
   favourites,
   hidden,
   onOpen,
@@ -711,6 +759,10 @@ function Planet({
   isSun: boolean;
   roomy: boolean;
   ringed: boolean;
+  /** The planet this page belongs to; null for the sun. */
+  planet: Planet | null;
+  /** Earth's Moon, which the orrery swings round it. */
+  moon?: { phase: number; line: string; href: string; register: (el: HTMLDivElement | null) => void };
   favourites?: string[];
   hidden: boolean;
   onOpen: (orb: PlacedOrb, e: React.MouseEvent<HTMLAnchorElement>) => void;
@@ -729,7 +781,8 @@ function Planet({
   const [from] = useState(() => lastSize[orb.id]);
   const bandTilt = -12 + (hashString(def.id) % 24);
   const bandGap = Math.max(7, r * 0.2);
-  const moons = isSun ? 0 : Math.min(3, orb.kept);
+  const moons = isSun || moon ? 0 : Math.min(3, orb.kept);
+  const bandOpacity = planet?.id === "jupiter" ? 0.16 : planet?.id === "saturn" ? 0.09 : 0.06;
 
   return (
     // Sits at the body's centre; the orrery sets where that is.
@@ -757,13 +810,14 @@ function Planet({
           {Array.from({ length: moons }, (_, m) => (
             <Moon key={m} r={r} index={m} color={def.hi} />
           ))}
+          {moon && <EarthMoon r={r} moon={moon} />}
           <Link
             href={def.href}
             onClick={(e) => onOpen(orb, e)}
             onPointerMove={followLight}
             onPointerLeave={restLight}
-            aria-label={`${def.label}: ${orb.line}`}
-            className="lexy-orb relative flex h-full w-full items-center justify-center rounded-full text-center outline-none hover:scale-[1.03] focus-visible:ring-1 focus-visible:ring-[#8B7355] focus-visible:ring-offset-[6px] focus-visible:ring-offset-[#FBF7EF] active:scale-[0.985]"
+            aria-label={planet ? `${planet.name}, ${planet.power}: ${def.label}. ${orb.line}` : `${def.label}: ${orb.line}`}
+            className="lexy-orb relative z-[1] flex h-full w-full items-center justify-center rounded-full text-center outline-none hover:scale-[1.03] focus-visible:ring-1 focus-visible:ring-[#8B7355] focus-visible:ring-offset-[6px] focus-visible:ring-offset-[#FBF7EF] active:scale-[0.985]"
             style={{
               background: orbBackground(def),
               color: def.ink,
@@ -778,9 +832,10 @@ function Planet({
             {!isSun && (
               <span
                 aria-hidden
-                className="pointer-events-none absolute inset-0 rounded-full opacity-[0.06]"
+                className="pointer-events-none absolute inset-0 rounded-full"
                 style={{
-                  backgroundImage: `repeating-linear-gradient(${bandTilt}deg, transparent 0 ${bandGap}px, currentColor ${bandGap}px ${bandGap + 1}px)`,
+                  opacity: bandOpacity,
+                  backgroundImage: `repeating-linear-gradient(${planet?.id === "jupiter" ? 0 : bandTilt}deg, transparent 0 ${bandGap}px, currentColor ${bandGap}px ${bandGap + (planet?.id === "jupiter" ? 2.5 : 1)}px)`,
                 }}
               />
             )}
@@ -823,6 +878,11 @@ function Planet({
                     </span>
                   ))}
                 </span>
+                {planet && (
+                  <span className="mt-0.5 block font-serif italic leading-tight text-[#8B7355]" style={{ fontSize: name.lineSize }}>
+                    {planet.power}
+                  </span>
+                )}
                 {roomy && (
                   <span className="mt-1 block font-serif italic leading-snug text-[#8B7355]" style={{ fontSize: name.lineSize }}>
                     {orb.line}
@@ -911,7 +971,7 @@ function PlanetRing({ r, half }: { r: number; half: "back" | "front" }) {
       className="pointer-events-none absolute"
       width={w}
       height={h}
-      style={{ left: r - w / 2, top: r - h / 2 }}
+      style={{ left: r - w / 2, top: r - h / 2, zIndex: half === "front" ? 2 : 0 }}
     >
       <defs>
         <clipPath id={id}>
@@ -939,6 +999,34 @@ function PlanetRing({ r, half }: { r: number; half: "back" | "front" }) {
         />
       </g>
     </svg>
+  );
+}
+
+/**
+ * Earth's Moon, as it is tonight. It holds feelings: tap it to name one. The orrery moves it
+ * round Earth every frame, in front on the way past and behind on the way back.
+ */
+function EarthMoon({
+  r,
+  moon,
+}: {
+  r: number;
+  moon: { phase: number; line: string; href: string; register: (el: HTMLDivElement | null) => void };
+}) {
+  const m = moonOrbit(r);
+  const size = m.mr * 2;
+  return (
+    <div ref={moon.register} className="absolute left-0 top-0 will-change-transform" style={{ transform: `translate3d(${r + m.d}px, ${r}px, 0)` }}>
+      <Link
+        href={moon.href}
+        aria-label={`The Moon, feelings: Articulate. ${moonPhaseName(moon.phase)} tonight. ${moon.line}`}
+        className="absolute flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full outline-none focus-visible:ring-1 focus-visible:ring-[#8B7355]"
+      >
+        <span className="drop-shadow-[0_1px_2px_rgba(28,25,23,0.25)]">
+          <MoonGlyph phase={moon.phase} size={size} />
+        </span>
+      </Link>
+    </div>
   );
 }
 
@@ -1039,7 +1127,7 @@ function BloomOverlay({ bloom, onDone }: { bloom: Bloom; onDone: () => void }) {
         transition={{ delay: 0.4, duration: 0.4 }}
         className="absolute inset-0 flex items-center justify-center font-serif text-2xl italic text-[#8B7355]"
       >
-        {bloom.def.label}
+        {homeName(bloom.id)}
       </motion.span>
     </div>
   );

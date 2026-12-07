@@ -37,72 +37,54 @@ export interface OrbDef {
   ink: string;
 }
 
-/** All in Lexy's own palette — ink, gold, umber, graphite, oxblood, sand, parchment, copper, plum, champagne. */
+/**
+ * Lexy's pages, in the order of the planets they belong to (see lib/planets.ts), nearest the sun
+ * first, each in its planet's own colours: grey Mercury, pale gold Venus, blue Earth, a silver
+ * Moon, rust Mars, banded Jupiter, gold Saturn. The sun is your own words.
+ */
 export const ORBS: readonly OrbDef[] = [
   {
-    id: "dive",
-    href: "/dive",
-    label: "Deep Dive",
-    tagline: "Words chosen for your taste",
-    hi: "#6B6158",
-    core: "#2A2420",
-    rim: "#0E0B09",
-    glow: "rgba(28,25,23,0.16)",
-    ink: "#F5EFE0",
+    id: "phrases",
+    href: "/phrases",
+    label: "Turn a phrase",
+    tagline: "From everyday to Shakespeare",
+    hi: "#D3CDC4",
+    core: "#8A8178",
+    rim: "#35302B",
+    glow: "rgba(138,129,120,0.2)",
+    ink: "#FBF6EC",
   },
   {
     id: "metaphors",
     href: "/metaphors",
     label: "Metaphors",
     tagline: "See one thing through another",
-    hi: "#E2CFA9",
-    core: "#8B7355",
-    rim: "#3A2E1F",
-    glow: "rgba(139,115,85,0.22)",
-    ink: "#FBF6EC",
+    hi: "#FFF6DD",
+    core: "#D9B97A",
+    rim: "#7A5A2A",
+    glow: "rgba(217,185,122,0.32)",
+    ink: "#1C1917",
   },
   {
     id: "voice",
     href: "/voice",
     label: "Your voice",
     tagline: "Five outfits, one you",
-    hi: "#C9AAB4",
-    core: "#6B4A5A",
-    rim: "#24161D",
-    glow: "rgba(107,74,90,0.2)",
+    hi: "#C9E0E3",
+    core: "#4F7F92",
+    rim: "#18303C",
+    glow: "rgba(79,127,146,0.24)",
     ink: "#FBF6EC",
-  },
-  {
-    id: "sharpen",
-    href: "/sharpen",
-    label: "Sharpen",
-    tagline: "Say exactly what you mean",
-    hi: "#8A8580",
-    core: "#3B3835",
-    rim: "#121110",
-    glow: "rgba(59,56,53,0.16)",
-    ink: "#F5EFE0",
-  },
-  {
-    id: "phrases",
-    href: "/phrases",
-    label: "Turn a phrase",
-    tagline: "From everyday to Shakespeare",
-    hi: "#B98A7C",
-    core: "#6E3A31",
-    rim: "#24110D",
-    glow: "rgba(110,58,49,0.18)",
-    ink: "#F5EFE0",
   },
   {
     id: "articulate",
     href: "/articulate",
     label: "Articulate",
     tagline: "Name a feeling, then say it",
-    hi: "#F1E4CB",
-    core: "#B89C74",
-    rim: "#5A4630",
-    glow: "rgba(184,156,116,0.22)",
+    hi: "#FFFCF4",
+    core: "#CFC8BA",
+    rim: "#6E675C",
+    glow: "rgba(207,200,186,0.3)",
     ink: "#1C1917",
   },
   {
@@ -110,10 +92,10 @@ export const ORBS: readonly OrbDef[] = [
     href: "/scribble",
     label: "Morning Scribble",
     tagline: "Write, then hear it lifted",
-    hi: "#FFFFFF",
-    core: "#F3ECDD",
-    rim: "#B8A88C",
-    glow: "rgba(184,168,140,0.2)",
+    hi: "#FFFCF4",
+    core: "#CFC8BA",
+    rim: "#6E675C",
+    glow: "rgba(207,200,186,0.3)",
     ink: "#1C1917",
   },
   {
@@ -121,11 +103,33 @@ export const ORBS: readonly OrbDef[] = [
     href: "/land",
     label: "Make it land",
     tagline: "Say it so it reaches them",
-    hi: "#D9A77A",
-    core: "#9A5B2E",
-    rim: "#3B1F0D",
-    glow: "rgba(154,91,46,0.2)",
+    hi: "#EDB693",
+    core: "#B0532F",
+    rim: "#45190C",
+    glow: "rgba(176,83,47,0.22)",
     ink: "#FBF6EC",
+  },
+  {
+    id: "dive",
+    href: "/dive",
+    label: "Deep Dive",
+    tagline: "Words chosen for your taste",
+    hi: "#F4E2C6",
+    core: "#B88A5E",
+    rim: "#4A311E",
+    glow: "rgba(184,138,94,0.24)",
+    ink: "#1C1917",
+  },
+  {
+    id: "sharpen",
+    href: "/sharpen",
+    label: "Sharpen",
+    tagline: "Say exactly what you mean",
+    hi: "#F8EAC2",
+    core: "#C4A262",
+    rim: "#57401C",
+    glow: "rgba(196,162,98,0.26)",
+    ink: "#1C1917",
   },
   {
     id: "lexicon",
@@ -142,6 +146,14 @@ export const ORBS: readonly OrbDef[] = [
 
 /** At the heart of the chart: your own words, which every other planet circles. */
 export const SUN: OrbId = "lexicon";
+
+/** The planets on Home's orbit, nearest the sun first: Mercury, Venus, Earth, Mars, Jupiter, Saturn. */
+export const HOME_ORBIT: readonly OrbId[] = ["phrases", "metaphors", "voice", "land", "dive", "sharpen"];
+/** Earth, and the Moon that circles it. Morning Scribble is the Moon's too, reached from its page. */
+export const EARTH: OrbId = "voice";
+export const MOON: OrbId = "articulate";
+/** Saturn wears its rings. */
+export const RINGED: OrbId = "sharpen";
 
 export function orbById(id: OrbId): OrbDef {
   return ORBS.find((o) => o.id === id)!;

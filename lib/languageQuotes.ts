@@ -23,6 +23,8 @@ export const ESSENCE_BY_PATH: Record<string, string> = {
     "A lexicon you curate is a portrait of your mind: what you keep close is what you are willing to see clearly.",
   "/scribble":
     "First thoughts deserve second sight — revision is not betrayal of voice; it is loyalty to what you almost said.",
+  "/today":
+    "Every day has a planet, and every planet has a dare: say one thing well today, and tomorrow it is yours.",
   "/start":
     "A little setup now saves a thousand explanations later — let the taps teach what words alone would bury.",
   "/settings":

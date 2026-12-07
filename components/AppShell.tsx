@@ -3,6 +3,7 @@
 import { LexyIntro } from "@/components/LexyIntro";
 import { NavAuthMobile } from "@/components/NavAuth";
 import { PageEssence } from "@/components/PageEssence";
+import { BackToToday, PlanetStrip } from "@/components/PlanetStrip";
 import { SelectionDeepDive } from "@/components/SelectionDeepDive";
 import { VoiceValuedButton } from "@/components/VoiceValuedButton";
 import { getEssenceLine } from "@/lib/languageQuotes";
@@ -15,6 +16,7 @@ import { useEffect } from "react";
 const PAGE_TITLES: Record<string, string> = {
   "/settings": "Settings",
   "/start": "Get started",
+  "/today": "Today",
 };
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -91,11 +93,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </Link>
             </div>
           </header>
+          {orbId && <PlanetStrip orbId={orbId} />}
           <PageEssence line={getEssenceLine(pathname)} />
           <div className="flex-1 px-4 py-5 sm:px-5 sm:py-6 md:px-10 md:py-10">{children}</div>
         </main>
       )}
 
+      {!isHome && <BackToToday pathname={pathname ?? "/"} />}
       <SelectionDeepDive />
       <VoiceValuedButton />
       <LexyIntro />

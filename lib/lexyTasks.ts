@@ -414,6 +414,20 @@ Rules:
 - Never write new lines for them. Plain, warm British English. No markdown, no emojis.
 ${JSON_ONLY}`;
 
+const TODAY_RECALL_SYSTEM = `You are Lexy, a language coach. Each day a person brings back a few words they chose to keep in their own lexicon, and uses each one in a sentence of their own. You read how each word sits in their sentence.
+
+Each word comes with the rating they gave it, out of 10. The rating is their taste: how much they love the word and want it to be theirs. Read it. A word rated 8 or more is one they want to own, so hold it to its fullest, most exact sense, and say what would make it sing. A word rated lower is one they are still deciding about, so be lighter: say whether it worked.
+
+For each word give a verdict:
+- "fits": used correctly and naturally; it carries its real meaning here.
+- "close": understandable, but slightly off in meaning, register, grammar or the words around it.
+- "off": the word doesn't mean what the sentence needs, or it isn't in the sentence.
+
+And a note: one or two short sentences, plain and warm, under 40 words, about this word in this sentence. Say what works or what's off, and why. Never rewrite their sentence and never hand them a finished sentence to copy: they are learning to say it themselves. You may point at one small change in your own words, like "try 'of' rather than 'for'".
+
+Reply with JSON only, one item per word, in the order given:
+{"items":[{"word":"...","verdict":"fits","note":"..."}]}`;
+
 const VOICE_MIRROR_SYSTEM = `You are Lexy's voice tailor, holding up a mirror. Someone isn't sure which "outfit" of language is theirs, so they wrote first, the way they normally write. Read it and tell them what they are already wearing, across five outfits:
 
 ${OUTFITS.map((o) => `- ${o.id}: ${o.name} (${o.garment.toLowerCase()}). ${o.feel} Cut: ${o.cut.join("; ")}.`).join("\n")}
@@ -440,6 +454,7 @@ class TaskInputError extends Error {}
 
 const LIMITS = {
   lexiconRows: 1000,
+  recallItems: 5,
   word: 80,
   scribble: 12_000,
   feeling: 4000,
@@ -969,6 +984,38 @@ function voiceMirror(input: Record<string, unknown>): BuiltLexyTask {
   };
 }
 
+/* ---------- Today ---------- */
+
+/** The words that came back today: each with its meaning, their rating and their sentence. */
+function todayRecall(input: Record<string, unknown>): BuiltLexyTask {
+  const items = list(input.items)
+    .slice(0, LIMITS.recallItems)
+    .map((v) => {
+      const o = v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+      const word = oneLine(o.word);
+      const sentence = typeof o.sentence === "string" ? o.sentence.replace(CONTROL_CHARS, " ").replace(/\s+/g, " ").trim() : "";
+      if (sentence.length > LIMITS.line) throw new TaskInputError("That sentence is longer than Lexy can take in one go.");
+      const meaning = typeof o.definition === "string" ? o.definition.replace(CONTROL_CHARS, " ").replace(/\s+/g, " ").trim().slice(0, 300) : "";
+      return { word, sentence, meaning, rating: ratingOf(o.rating) };
+    })
+    .filter((it) => it.word && it.sentence);
+  if (!items.length) throw new TaskInputError("Write a sentence with your word first.");
+  return {
+    task: "today-recall",
+    system: TODAY_RECALL_SYSTEM,
+    content: items
+      .map(
+        (it, i) =>
+          `${i + 1}. "${it.word}"${it.rating != null ? `, which they rated ${it.rating}/10` : ""}${
+            it.meaning ? `. Meaning: ${it.meaning}` : ""
+          }\nTheir sentence: """${it.sentence}"""`
+      )
+      .join("\n\n"),
+    maxTokens: 1500,
+    output: "json",
+  };
+}
+
 /** Turn a named task and its inputs into the exact Claude request Lexy makes — or say why not. */
 export function buildLexyTask(task: unknown, rawInput: unknown): LexyTaskBuild {
   if (!isLexyTask(task)) return { error: "Unknown task." };
@@ -1006,6 +1053,8 @@ export function buildLexyTask(task: unknown, rawInput: unknown): LexyTaskBuild {
         return voiceName(input);
       case "voice-mirror":
         return voiceMirror(input);
+      case "today-recall":
+        return todayRecall(input);
     }
   } catch (e) {
     if (e instanceof TaskInputError) return { error: e.message };
