@@ -6,13 +6,15 @@ import {
   isIntroSeen,
   markIntroSeen,
 } from "@/lib/introStorage";
+import { openFlight } from "@/lib/flight";
 import { useRouter } from "next/navigation";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 /* ── Voice & script ─────────────────────────────────────────
    Short but powerful. Each beat teaches one thing; together they
-   move from the gap we solve → who you become → what each tool does. */
+   move from the gap we solve → who you become → how Lexy learns you,
+   and then hand over to the first flight through the planets. */
 
 type Line = { text: string; serif?: boolean; big?: boolean; soft?: boolean };
 
@@ -25,19 +27,7 @@ type Scene =
       pairs: { from: string; to: string }[];
       outro: string;
     }
-  | { kind: "feature"; eyebrow: string; index: number; title: string; blurb: string }
   | { kind: "finale"; eyebrow: string; title: string; line: string };
-
-const FEATURES = [
-  {
-    href: "/dive",
-    label: "Word Deep Dive",
-    glyph: "dive" as const,
-  },
-  { href: "/metaphors", label: "Metaphors", glyph: "metaphor" as const },
-  { href: "/lexicon", label: "My Lexy", glyph: "lexicon" as const },
-  { href: "/scribble", label: "Morning Scribble", glyph: "scribble" as const },
-];
 
 const SCENES: Scene[] = [
   {
@@ -104,42 +94,10 @@ const SCENES: Scene[] = [
     ],
   },
   {
-    kind: "feature",
-    eyebrow: "Your wardrobe · 1 of 4",
-    index: 0,
-    title: "Word Deep Dive",
-    blurb:
-      "Twenty-five words at a time. Rate each one; keep the ones that fit. Lexy reads your taste and tailors the next batch to you.",
-  },
-  {
-    kind: "feature",
-    eyebrow: "Your wardrobe · 2 of 4",
-    index: 1,
-    title: "Metaphors",
-    blurb:
-      "Ten images for a single idea. Find the one that makes a room lean in — the keepers become yours to reuse.",
-  },
-  {
-    kind: "feature",
-    eyebrow: "Your wardrobe · 3 of 4",
-    index: 2,
-    title: "My Lexy",
-    blurb:
-      "Everything you've kept, ranked by how much you loved it. Your mind, drawn in words you actually wear.",
-  },
-  {
-    kind: "feature",
-    eyebrow: "Your wardrobe · 4 of 4",
-    index: 3,
-    title: "Morning Scribble",
-    blurb:
-      "Spill a raw thought — or a photo of your notes. Lexy hands it back, said better, so you learn from your own voice.",
-  },
-  {
     kind: "finale",
-    eyebrow: "You're ready",
-    title: "This is your wardrobe for words.",
-    line: "Let's dress your first thought.",
+    eyebrow: "Your first flight",
+    title: "English is a solar system.",
+    line: "Every planet is the best at one power of language. Fly through, and wake each one with a single move.",
   },
 ];
 
@@ -266,86 +224,6 @@ function HoldToContinue({
   );
 }
 
-/* ── Feature glyphs ─────────────────────────────────────────── */
-function Glyph({ name }: { name: (typeof FEATURES)[number]["glyph"] }) {
-  const common = {
-    width: 18,
-    height: 18,
-    viewBox: "0 0 24 24",
-    fill: "none",
-    stroke: "currentColor",
-    strokeWidth: 1.7,
-    strokeLinecap: "round" as const,
-    strokeLinejoin: "round" as const,
-  };
-  switch (name) {
-    case "dive":
-      return (
-        <svg {...common} aria-hidden="true">
-          <path d="M4 8c2.5 2 4.5 2 7 0s4.5-2 7 0" />
-          <path d="M4 14c2.5 2 4.5 2 7 0s4.5-2 7 0" />
-          <path d="M12 18v2" />
-        </svg>
-      );
-    case "metaphor":
-      return (
-        <svg {...common} aria-hidden="true">
-          <circle cx="9" cy="12" r="5.5" />
-          <circle cx="15" cy="12" r="5.5" />
-        </svg>
-      );
-    case "lexicon":
-      return (
-        <svg {...common} aria-hidden="true">
-          <path d="M7 4h10a1 1 0 0 1 1 1v15l-6-3.2L6 20V5a1 1 0 0 1 1-1Z" />
-        </svg>
-      );
-    case "scribble":
-      return (
-        <svg {...common} aria-hidden="true">
-          <path d="M4 20l4-1L19 8a2 2 0 0 0-3-3L5 16l-1 4Z" />
-          <path d="M14 7l3 3" />
-        </svg>
-      );
-  }
-}
-
-/* ── App-screen mock with a moving spotlight ────────────────── */
-function FeatureScreen({ activeIndex }: { activeIndex: number }) {
-  return (
-    <div className="mx-auto w-full max-w-[15rem]">
-      <div className="relative overflow-hidden rounded-[1.6rem] border border-[#3D3830] bg-[#161311] p-3 shadow-[0_18px_50px_rgba(0,0,0,0.45)]">
-        <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-[#3D3830]" />
-        <p className="px-1 font-serif text-sm italic text-[#C9A86A]">Lexy</p>
-        <div className="mt-2 flex flex-col gap-1.5">
-          {FEATURES.map((f, i) => {
-            const active = i === activeIndex;
-            return (
-              <div
-                key={f.href}
-                className={`flex items-center gap-2.5 rounded-xl border px-2.5 py-2.5 transition-all duration-500 ${
-                  active
-                    ? "lexy-glow border-[#C9A86A]/70 bg-[#C9A86A]/12 text-[#F5EFE0] shadow-[0_0_22px_rgba(201,168,106,0.25)]"
-                    : "border-transparent bg-[#1F1B18] text-[#7C7264] opacity-60"
-                }`}
-              >
-                <span
-                  className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg ${
-                    active ? "bg-[#C9A86A] text-[#1C1917]" : "bg-[#2A2520] text-[#9B9082]"
-                  }`}
-                >
-                  <Glyph name={f.glyph} />
-                </span>
-                <span className="truncate text-[12px] font-medium">{f.label}</span>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-    </div>
-  );
-}
-
 /* ── Scene renderer ─────────────────────────────────────────── */
 function SceneView({ scene, reduced }: { scene: Scene; reduced: boolean }) {
   const rise = reduced ? "" : "lexy-rise";
@@ -413,25 +291,6 @@ function SceneView({ scene, reduced }: { scene: Scene; reduced: boolean }) {
         </div>
         <p className={`${rise} mt-5 font-serif text-[1.15rem] italic leading-snug text-[#F5EFE0]`} style={delay(scene.pairs.length + 2)}>
           {scene.outro}
-        </p>
-      </div>
-    );
-  }
-
-  if (scene.kind === "feature") {
-    return (
-      <div className="flex w-full max-w-md flex-col items-center text-center">
-        <p className={`${rise} text-[11px] font-semibold uppercase tracking-[0.24em] text-[#C9A86A]`} style={delay(0)}>
-          {scene.eyebrow}
-        </p>
-        <div className={`${rise} mt-5`} style={delay(1)}>
-          <FeatureScreen activeIndex={scene.index} />
-        </div>
-        <h2 className={`${rise} mt-6 font-serif text-2xl font-bold text-[#F5EFE0]`} style={delay(2)}>
-          {scene.title}
-        </h2>
-        <p className={`${rise} mt-2.5 max-w-sm text-[15px] leading-relaxed text-[#B7AC9C]`} style={delay(3)}>
-          {scene.blurb}
         </p>
       </div>
     );
@@ -570,10 +429,13 @@ export function LexyIntro() {
           <div className="flex w-full max-w-xs flex-col items-center gap-3">
             <button
               type="button"
-              onClick={() => finish("/dive")}
+              onClick={() => {
+                finish();
+                openFlight({ fromWelcome: true });
+              }}
               className="w-full rounded-full bg-[#C9A86A] px-6 py-3.5 text-center text-sm font-semibold text-[#1C1917] shadow-[0_6px_22px_rgba(201,168,106,0.35)] transition-transform active:scale-[0.98]"
             >
-              Begin my first Deep Dive
+              Take off
             </button>
             <button
               type="button"

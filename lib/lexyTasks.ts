@@ -428,6 +428,18 @@ And a note: one or two short sentences, plain and warm, under 40 words, about th
 Reply with JSON only, one item per word, in the order given:
 {"items":[{"word":"...","verdict":"fits","note":"..."}]}`;
 
+const WORD_GAME_SYSTEM = `You are Lexy, a language coach, setting a word game. Someone has just met ten words and rated each one out of 10. The rating is their taste: how much they want the word to be theirs. Now they play with the ones they rated highest.
+
+For each word in play, write two sentences, each with one blank written as ___ where that exact word goes, in exactly the form given: never a plural, a past tense or any other form.
+- Use the meaning given. Set each sentence in a vivid, everyday moment from adult life: work, friends, family, love, food, travel, the city. Make the two moments different.
+- The words around the blank must make this word the clear best fit, and rule out every other word on their list of ten.
+- Read the rating. For a word rated 8 or more, show it at its best, in a moment where they'd be glad to have it. For a word rated lower, keep the sentence plain and clear.
+- 10 to 22 words each. Never use the word, or any form of it, anywhere else in the sentence.
+- Plain, warm British English. No markdown, no emojis.
+
+Reply with JSON only, one item per word in play, in the order given:
+{"items":[{"word":"...","sentence":"... ___ ...","sentence2":"... ___ ..."}]}`;
+
 const VOICE_MIRROR_SYSTEM = `You are Lexy's voice tailor, holding up a mirror. Someone isn't sure which "outfit" of language is theirs, so they wrote first, the way they normally write. Read it and tell them what they are already wearing, across five outfits:
 
 ${OUTFITS.map((o) => `- ${o.id}: ${o.name} (${o.garment.toLowerCase()}). ${o.feel} Cut: ${o.cut.join("; ")}.`).join("\n")}
@@ -455,6 +467,9 @@ class TaskInputError extends Error {}
 const LIMITS = {
   lexiconRows: 1000,
   recallItems: 5,
+  /** Jupiter's game: words in play, and the rest of their ten. */
+  gameWords: 5,
+  gameOthers: 12,
   word: 80,
   scribble: 12_000,
   feeling: 4000,
@@ -1016,6 +1031,34 @@ function todayRecall(input: Record<string, unknown>): BuiltLexyTask {
   };
 }
 
+function wordGame(input: Record<string, unknown>): BuiltLexyTask {
+  const play = list(input.play)
+    .slice(0, LIMITS.gameWords)
+    .map((v) => {
+      const o = v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+      const meaning = typeof o.definition === "string" ? o.definition.replace(CONTROL_CHARS, " ").replace(/\s+/g, " ").trim().slice(0, 300) : "";
+      return { word: oneLine(o.word), pos: oneLine(o.part_of_speech), meaning, rating: ratingOf(o.rating) };
+    })
+    .filter((w) => w.word);
+  if (!play.length) throw new TaskInputError("Rate a few words first.");
+  const inPlay = new Set(play.map((w) => w.word.toLowerCase()));
+  const others = wordList(input.others, LIMITS.gameOthers).filter((w) => !inPlay.has(w.toLowerCase()));
+  return {
+    task: "word-game",
+    system: WORD_GAME_SYSTEM,
+    content: `Words in play:\n${play
+      .map(
+        (w, i) =>
+          `${i + 1}. "${w.word}"${w.pos ? ` (${w.pos})` : ""}${w.rating != null ? `, which they rated ${w.rating}/10` : ""}. Meaning: ${
+            w.meaning || "its usual sense"
+          }`
+      )
+      .join("\n")}\n\nThe rest of their ten, which must not fit any blank: ${others.length ? others.join(", ") : "none"}`,
+    maxTokens: 1500,
+    output: "json",
+  };
+}
+
 /** Turn a named task and its inputs into the exact Claude request Lexy makes — or say why not. */
 export function buildLexyTask(task: unknown, rawInput: unknown): LexyTaskBuild {
   if (!isLexyTask(task)) return { error: "Unknown task." };
@@ -1055,6 +1098,8 @@ export function buildLexyTask(task: unknown, rawInput: unknown): LexyTaskBuild {
         return voiceMirror(input);
       case "today-recall":
         return todayRecall(input);
+      case "word-game":
+        return wordGame(input);
     }
   } catch (e) {
     if (e instanceof TaskInputError) return { error: e.message };

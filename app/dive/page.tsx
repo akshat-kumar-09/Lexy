@@ -9,19 +9,22 @@ import { RateBar } from "@/components/RateBar";
 import { SentenceCapture } from "@/components/SentenceCapture";
 import { ShareWordCard } from "@/components/ShareWordCard";
 import { VocabLevelBadge, VocabTierMark } from "@/components/VocabLevelBadge";
+import { GameMeter, WordGame } from "@/components/WordGame";
 import { generateTasteGrid, generateTasteReplacements } from "@/lib/claude";
 import { isSignInNeeded } from "@/lib/lexyApi";
 import { playLexiconChime } from "@/lib/sound";
 import { GRID_LEVEL_TARGETS, VOCAB_LEVELS, WHY_ELEVATED_WORDS } from "@/lib/vocabLevels";
 import { useLexicon, useTasteGridBatch, useTasteProfile, todayISODate } from "@/lib/store";
 import type { DeepDiveResult, LexiconWord, TasteGridWord } from "@/lib/types";
+import { GAME_EVERY, readyTen } from "@/lib/wordGame";
+import { useWordGame } from "@/lib/wordGameStore";
 import { isCompleteStory } from "@/lib/wordStory";
 import { fetchWordStory } from "@/lib/wordStoryClient";
 import { motion, AnimatePresence } from "framer-motion";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 /** How long after a rating before its grid slot is refilled — a nudge or two in between just updates it. */
 const REPLACE_AFTER_MS = 1500;
@@ -68,6 +71,10 @@ function DivePageContent() {
   const tasteGridBatch = useTasteGridBatch((s) => s.tasteGridBatch);
   const setTasteGridBatch = useTasteGridBatch((s) => s.setTasteGridBatch);
   const clearTasteGridBatch = useTasteGridBatch((s) => s.clearTasteGridBatch);
+  const ratedForGame = useWordGame((s) => s.rated);
+  const noteRated = useWordGame((s) => s.noteRated);
+  /** The ten being played, fixed when the game opens so keeping a sentence mid-game doesn't restart it. */
+  const [playing, setPlaying] = useState<LexiconWord[] | null>(null);
 
   const pathname = usePathname();
   const router = useRouter();
@@ -276,6 +283,7 @@ function DivePageContent() {
       window.setTimeout(() => setBurst(false), 700);
     }
     queueReplacement(hint?.word ?? displayWord, v);
+    noteRated(existing?.word ?? displayWord);
   }
 
   function saveSentence() {
@@ -363,6 +371,14 @@ function DivePageContent() {
   const hasExtras = Array.isArray(story.related_words);
   const next = detailOpen && savedRating !== null ? nextUnrated() : null;
   const ratedCount = tasteGridBatch.filter((w) => lexiconWords[w.word.toLowerCase()]).length;
+  const ten = useMemo(() => readyTen(ratedForGame, lexiconWords), [ratedForGame, lexiconWords]);
+  const gameReady = ten.length >= GAME_EVERY;
+
+  function playGame() {
+    if (!gameReady) return;
+    if (detailOpen) closeDiveDetail();
+    setPlaying(ten);
+  }
 
   return (
     <div className="mx-auto max-w-4xl space-y-10 pb-8 lg:max-w-6xl xl:max-w-7xl">
@@ -374,6 +390,8 @@ function DivePageContent() {
           Open one, take it in, and rate it — every rated word makes way for a new one picked with your rating in mind.
         </p>
       </div>
+
+      <GameMeter count={ten.length} onPlay={playGame} />
 
       <div className="rounded-2xl border border-[#EDE8E0] bg-[#F9F6F0]/80 px-4 py-4 sm:px-5">
         <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#8B7355]">Why bother?</p>
@@ -768,14 +786,38 @@ function DivePageContent() {
                     label={`Rate “${displayWord}”`}
                     captureTyping
                   />
-                  {next && (
-                    <button
-                      type="button"
-                      onClick={() => goNext(next)}
-                      className="mt-3 flex w-full items-center justify-center gap-2 rounded-full bg-[#1C1917] py-3 text-sm font-semibold text-[#F5EFE0] active:scale-[0.99]"
-                    >
-                      Next word <span className="font-serif italic text-[#D9C29A]">{next.word}</span> →
-                    </button>
+                  {savedRating !== null && <GameMeter count={ten.length} onPlay={playGame} compact />}
+                  {savedRating !== null && gameReady ? (
+                    <>
+                      <motion.button
+                        type="button"
+                        onClick={playGame}
+                        initial={{ scale: 0.96, opacity: 0 }}
+                        animate={{ scale: 1, opacity: 1 }}
+                        className="lexy-glow mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[#C9A86A] text-sm font-semibold text-[#1C1917] active:scale-[0.99]"
+                      >
+                        <span aria-hidden className="font-serif text-[17px]">♃</span> Ten rated. Play your game →
+                      </motion.button>
+                      {next && (
+                        <button
+                          type="button"
+                          onClick={() => goNext(next)}
+                          className="mt-1 flex min-h-11 w-full items-center justify-center gap-1.5 text-[13px] font-semibold text-[#8B7355]"
+                        >
+                          Or the next word, <span className="font-serif italic">{next.word}</span>
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    next && (
+                      <button
+                        type="button"
+                        onClick={() => goNext(next)}
+                        className="mt-3 flex w-full items-center justify-center gap-2 rounded-full bg-[#1C1917] py-3 text-sm font-semibold text-[#F5EFE0] active:scale-[0.99]"
+                      >
+                        Next word <span className="font-serif italic text-[#D9C29A]">{next.word}</span> →
+                      </button>
+                    )
                   )}
                 </div>
               </motion.section>
@@ -783,6 +825,8 @@ function DivePageContent() {
           </>
         )}
       </AnimatePresence>
+
+      {playing && <WordGame ten={playing} onClose={() => setPlaying(null)} />}
 
       <section className="space-y-4 border-t border-[#EDE8E0] pt-10">
         <h2 className="font-serif text-xl font-bold text-[#1C1917]">Or type any word</h2>

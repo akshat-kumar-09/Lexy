@@ -38,6 +38,7 @@ import {
 } from "@/lib/orbits";
 import { moonPhase, moonPhaseName, planetOfOrb, type Planet } from "@/lib/planets";
 import { dismissSetupHint, isSetupHintDismissed } from "@/lib/setupStorage";
+import { FLOWN_EVENT, hasFlown, openFlight } from "@/lib/flight";
 import { useLexicon, useOrbUsage, useTasteGridBatch } from "@/lib/store";
 import { useToday } from "@/lib/todayStore";
 import type { LexiconWord } from "@/lib/types";
@@ -220,6 +221,13 @@ export function OrbHome() {
   const still = useReducedMotion() ?? false;
   const [bloom, setBloom] = useState<Bloom | null>(null);
   const [showTour, setShowTour] = useState(false);
+  const [flown, setFlown] = useState(true);
+  useEffect(() => {
+    setFlown(hasFlown());
+    const landed = () => setFlown(true);
+    window.addEventListener(FLOWN_EVENT, landed);
+    return () => window.removeEventListener(FLOWN_EVENT, landed);
+  }, []);
 
   useEffect(() => {
     setShowTour(!isSetupHintDismissed());
@@ -414,7 +422,16 @@ export function OrbHome() {
 
       <footer className="relative z-10 space-y-2 px-6 pb-[calc(4.75rem+env(safe-area-inset-bottom))] pt-2 text-center sm:pb-9">
         {today && <TodayChip days={todayDays} date={today} />}
-        {earlyDays && (
+        {!flown && (
+          <button
+            type="button"
+            onClick={() => openFlight()}
+            className="mx-auto flex min-h-11 items-center gap-2 rounded-full border border-[#C9A86A]/60 bg-[#FFFDF8]/90 px-4 text-[13px] font-semibold text-[#5E4626] shadow-[0_4px_16px_rgba(168,135,92,0.18)] active:scale-[0.98]"
+          >
+            <span aria-hidden className="text-[#B88A5E]">✦</span> Your first flight: wake the planets
+          </button>
+        )}
+        {earlyDays && flown && (
           <p className="text-[11px] text-[#B0A898]">Each planet is the best at one power of language. Tap one to land on it.</p>
         )}
         {showTour && (
