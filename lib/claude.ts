@@ -6,6 +6,7 @@ import {
 } from "@/lib/lexyApi";
 import { lexyFetch } from "@/lib/authFetch";
 import { normalizeRecallCheck, type RecallItem } from "@/lib/today";
+import { normalizeGameSentences, type GameSentences } from "@/lib/wordGame";
 import {
   normalizeLandRead,
   normalizeLandRep,
@@ -570,5 +571,25 @@ export async function checkRecall(
   return normalizeRecallCheck(
     raw,
     items.map((it) => ({ word: it.word, sentence: it.sentence }))
+  );
+}
+
+/**
+ * Jupiter's game: two fresh sentences with a blank for each word in play, written so the rest of
+ * their ten can't fit. Each word goes with its rating, so the ones they love are shown at their best.
+ */
+export async function wordGameSentences(play: LexiconWord[], others: string[]): Promise<Record<string, GameSentences>> {
+  const raw = await runTask<unknown>("word-game", {
+    play: play.map((w) => ({
+      word: w.word,
+      definition: w.lexy_definition || w.definition,
+      part_of_speech: w.part_of_speech,
+      rating: w.rating,
+    })),
+    others,
+  });
+  return normalizeGameSentences(
+    raw,
+    play.map((w) => w.word)
   );
 }

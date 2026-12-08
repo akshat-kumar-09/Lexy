@@ -47,6 +47,7 @@ describe("Lexy's server-side tasks", () => {
       "voice-name": { look: ["denim"], traits: [{ name: "Deadpan endings", detail: "x", seen: 2 }], pieces: ["One.", "Two."] },
       "voice-mirror": { draft: "Dal at my nani's. Too much salt. Nobody said a word." },
       "today-recall": { items: [{ word: "lucid", definition: "clear", rating: 9.1, sentence: "Her answer was lucid." }] },
+      "word-game": { play: [{ word: "lucid", definition: "clear", part_of_speech: "adjective", rating: 9.1 }], others: ["brisk", "tepid"] },
     };
     for (const task of LEXY_TASKS) {
       const b = built(task, inputs[task]);

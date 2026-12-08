@@ -1,5 +1,6 @@
 "use client";
 
+import { FirstFlight } from "@/components/FirstFlight";
 import { LexyIntro } from "@/components/LexyIntro";
 import { NavAuthMobile } from "@/components/NavAuth";
 import { PageEssence } from "@/components/PageEssence";
@@ -103,6 +104,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <SelectionDeepDive />
       <VoiceValuedButton />
       <LexyIntro />
+      <FirstFlight />
     </div>
   );
 }
