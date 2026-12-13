@@ -6,7 +6,14 @@ A quiet place to spend time with words (Next.js). Look up a word, or describe wh
 - **Word page** (`/word/[word]`): the meaning, how it's used, where it came from, and its kin. Rate it to keep it.
 - **Words** (`/words`): everything you've kept.
 - **Discover** (`/discover`): words, and twelve metaphors a day, chosen for your taste.
-- **Practice** (`/practice`): Recall (your words come back to be used in a sentence), Sharpen a line, Turn a phrase, Morning page.
+- **Play** (`/play`): short games for everyday speech, so you get more apt day by day.
+  - **A round a day:** eight games built for you. Games you've played come back for review, new ones come from the area you're working on, plus one of your kept words. Each round ends with a line to say better, typed or spoken.
+  - **Ten areas:** Beyond very, Exact verbs, Naming feelings, Disagreeing gracefully, Praise and thanks, Asking and declining, Words people mix up, Fillers and padding, Linking ideas, and Small talk with grace. Each has a short primer to study, and a status that moves from Learning to Steady to Fluent.
+  - **Four kinds of game:** choose the apt word or line, order words by strength, spot the slip, and say a plain line better. Lexy judges that last one. Games you get wrong come back the next day; games you get right come back after longer and longer gaps.
+  - **A phrase to carry:** each daily round ends with a phrase to use in real conversation. The next day Lexy asks whether you did.
+  - **Progress in words:** how the week went compared with the week before. There are no streaks to keep.
+  - **Fresh rounds:** once you've learned most of an area, Lexy can write new games for it.
+  - The older tools are linked from Play too: Recall (your words come back to be used in a sentence), Sharpen a line, Turn a phrase, and Morning page (`/practice/…`).
 
 Sign in with [Clerk](https://clerk.com) to sync your words. The app runs on a single shared Anthropic key set by whoever deploys it, so no user ever needs a key of their own.
 
@@ -29,7 +36,7 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000).
 
-Models are set in `lib/model.ts`. Meaning → word search uses the stronger model at low effort, with a fixed answer shape and refusal fallback on. Everything else uses the fast model.
+Models are set in `lib/model.ts`. Two jobs use the stronger model (`LEXY_DEEP_MODEL`), at low effort, with a fixed answer shape and refusal fallback on: meaning → word search, and Play's spoken-line judging and fresh rounds. Everything else uses the fast model. Play's own games are hand-written (`lib/speech/bank.ts`), so they work instantly, need no sign-in and cost nothing.
 
 ## Checks
 
@@ -54,6 +61,6 @@ npm test
 ## Data & privacy
 
 - **Your words (signed in):** stored per Clerk user in your Postgres database.
-- **Recall sentences:** kept on the device only, never synced.
+- **Recall sentences and Play progress:** kept on the device only, never synced. The microphone in Play uses the browser's own speech recognition, and only where the browser offers it.
 - **Claude key:** set on the server, never sent to the browser. The browser calls Lexy's own `/api/lexy` and `/api/word-story` routes; prompts live on the server.
 - **Exports:** in Settings, download your words as text or as a backup, and merge in or restore a backup.

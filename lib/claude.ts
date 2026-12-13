@@ -8,6 +8,8 @@ import { lexyFetch } from "@/lib/authFetch";
 import { normalizeRecallCheck, type RecallItem } from "@/lib/recall";
 import { normalizePhraseLadder, type PhraseLadderResult } from "@/lib/phraseLadder";
 import { cleanQuery, normalizeReverse, type ReverseResult } from "@/lib/search";
+import { normalizeGenerated, normalizeJudgement } from "@/lib/speech/engine";
+import type { AreaId, ElevateItem, Judgement, SpeechItem } from "@/lib/speech/types";
 import { clampVocabLevel } from "@/lib/vocabLevels";
 import type {
   DeepDiveResult,
@@ -442,4 +444,25 @@ export async function findWords(query: string): Promise<ReverseResult> {
   const result = normalizeReverse(raw, q);
   if (!result.hits.length) throw new Error("Lexy couldn't find a word for that — try describing it another way.");
   return result;
+}
+
+/** Say it better: Lexy hears their line against the situation and the plain line it improves on. */
+export async function judgeLine(item: ElevateItem, attempt: string): Promise<Judgement> {
+  const line = attempt.replace(/\s+/g, " ").trim();
+  const raw = await runTask<unknown>("speech-judge", {
+    area: item.area,
+    context: item.context,
+    plain: item.plain,
+    models: item.models,
+    attempt: line,
+  });
+  return normalizeJudgement(raw, line);
+}
+
+/** A fresh round for an area, written away from the games already played there. */
+export async function writeFreshRound(area: AreaId, avoid: string[]): Promise<SpeechItem[]> {
+  const raw = await runTask<unknown>("speech-round", { area, avoid });
+  const items = normalizeGenerated(raw, area);
+  if (!items.length) throw new Error("Lexy couldn't write a round just now — please try again.");
+  return items;
 }

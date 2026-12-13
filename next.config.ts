@@ -28,8 +28,10 @@ const nextConfig: NextConfig = {
       { source: "/phrases", destination: "/practice/phrase", permanent: false },
       { source: "/scribble", destination: "/practice/write", permanent: false },
       { source: "/today", destination: "/practice/recall", permanent: false },
+      { source: "/practice", destination: "/play", permanent: false },
       { source: "/start", destination: "/settings", permanent: false },
-      { source: "/:old(articulate|voice|land)", destination: "/", permanent: false },
+      { source: "/:old(articulate|voice)", destination: "/play", permanent: false },
+      { source: "/land", destination: "/", permanent: false },
     ];
   },
   async headers() {

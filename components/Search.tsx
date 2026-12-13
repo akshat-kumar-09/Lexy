@@ -1,6 +1,7 @@
 "use client";
 
 import { LexyErrorNote } from "@/components/LexyErrorNote";
+import { RoundNudge } from "@/components/play/RoundNudge";
 import { IPA, Waiting, textBtn } from "@/components/ui";
 import { findWords } from "@/lib/claude";
 import { NOT_FOR_ME_BELOW } from "@/lib/lexyCopy";
@@ -279,17 +280,20 @@ export function Search() {
       )}
 
       {!typing && answer.state === "idle" && (
-        <Resting
-          recent={recent}
-          onPick={(r) => (r.mode === "word" ? router.push(wordHref(r.q)) : router.push(`/?q=${encodeURIComponent(r.q)}`))}
-          onForget={forget}
-          onClear={clearRecent}
-          onTry={(text, as) => {
-            setQ(text);
-            setChosen(as);
-            submit(text, as);
-          }}
-        />
+        <>
+          <RoundNudge className="mt-8" />
+          <Resting
+            recent={recent}
+            onPick={(r) => (r.mode === "word" ? router.push(wordHref(r.q)) : router.push(`/?q=${encodeURIComponent(r.q)}`))}
+            onForget={forget}
+            onClear={clearRecent}
+            onTry={(text, as) => {
+              setQ(text);
+              setChosen(as);
+              submit(text, as);
+            }}
+          />
+        </>
       )}
     </div>
   );

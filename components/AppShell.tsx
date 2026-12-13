@@ -5,20 +5,20 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
 
-type Section = "search" | "words" | "discover" | "practice" | "settings" | null;
+type Section = "search" | "words" | "discover" | "play" | "settings" | null;
 
 const NAV: { id: Exclude<Section, "settings" | null>; href: string; label: string }[] = [
   { id: "search", href: "/", label: "Search" },
   { id: "words", href: "/words", label: "Words" },
   { id: "discover", href: "/discover", label: "Discover" },
-  { id: "practice", href: "/practice", label: "Practice" },
+  { id: "play", href: "/play", label: "Play" },
 ];
 
 function sectionOf(pathname: string): Section {
   if (pathname === "/" || pathname.startsWith("/word/")) return "search";
   if (pathname === "/words") return "words";
   if (pathname.startsWith("/discover")) return "discover";
-  if (pathname.startsWith("/practice")) return "practice";
+  if (pathname.startsWith("/play") || pathname.startsWith("/practice")) return "play";
   if (pathname.startsWith("/settings")) return "settings";
   return null;
 }

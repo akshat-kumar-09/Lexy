@@ -2,8 +2,8 @@
 export const LEXY_MODEL = "claude-haiku-4-5";
 
 /**
- * Search, meaning → words: finding the one exact word for a description is the heart of Lexy, so it
- * runs on the strongest model, at low effort so answers come back quickly (and it costs more of the
- * daily allowance — see lib/lexyTasks.ts).
+ * The strongest model, for the few tasks where a fine ear for English is the whole point: finding
+ * the one exact word for a meaning, and hearing whether a spoken line is apt. It runs at low effort
+ * so answers come back quickly, and costs more of the daily allowance (see lib/lexyTasks.ts).
  */
-export const LEXY_SEARCH_MODEL = "claude-opus-5-5";
+export const LEXY_DEEP_MODEL = "claude-opus-5-5";
