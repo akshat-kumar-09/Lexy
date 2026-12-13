@@ -1,9 +1,7 @@
 "use client";
 
-import { AddWordBurst } from "@/components/AddWordBurst";
 import { RateBar } from "@/components/RateBar";
 import { SentenceCapture } from "@/components/SentenceCapture";
-import { playLexiconChime } from "@/lib/sound";
 import { todayISODate, useLexicon } from "@/lib/store";
 import type { LexiconWord } from "@/lib/types";
 import { useEffect, useState } from "react";
@@ -46,7 +44,6 @@ export function KeepWord({
   const saved = useLexicon((s) => s.words[key]);
   const upsertWord = useLexicon((s) => s.upsertWord);
   const [sentence, setSentence] = useState(saved?.user_sentence ?? "");
-  const [burst, setBurst] = useState(false);
 
   useEffect(() => {
     setSentence(useLexicon.getState().words[key]?.user_sentence ?? "");
@@ -55,11 +52,6 @@ export function KeepWord({
   function rate(v: number) {
     const existing = useLexicon.getState().words[key];
     upsertWord(mergeEntry(base, existing, v, sentence));
-    if (!existing) {
-      playLexiconChime();
-      setBurst(true);
-      window.setTimeout(() => setBurst(false), 700);
-    }
     onKept?.(v);
   }
 
@@ -74,8 +66,7 @@ export function KeepWord({
   }
 
   return (
-    <div className="relative space-y-5">
-      <AddWordBurst show={burst} />
+    <div className="space-y-6">
       <RateBar value={saved ? saved.rating : null} onCommit={rate} label={label ?? `Rate “${base.word}”`} />
       <SentenceCapture
         word={base.word}

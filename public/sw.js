@@ -1,4 +1,4 @@
-const CACHE = "lexy-shell-v1";
+const CACHE = "lexy-shell-v2";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -7,7 +7,13 @@ self.addEventListener("install", (event) => {
 });
 
 self.addEventListener("activate", (event) => {
-  event.waitUntil(self.clients.claim());
+  // Pages saved by an earlier version of Lexy are cleared, so nothing old is shown offline.
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
+  );
 });
 
 self.addEventListener("fetch", (event) => {

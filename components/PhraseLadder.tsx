@@ -1,92 +1,55 @@
 "use client";
 
 import { KeepWord } from "@/components/KeepWord";
-import { useLexicon } from "@/lib/store";
 import { RUNGS, type LadderOption, type PhraseLadderResult } from "@/lib/phraseLadder";
+import { useLexicon } from "@/lib/store";
 import { splitByPhrases } from "@/lib/textMarks";
-import { AnimatePresence, motion } from "framer-motion";
 import { useId, useState } from "react";
 
-const label = "text-[10px] font-semibold uppercase tracking-[0.16em] text-[#8B7355]";
-
-/** The rung markers deepen as the ladder climbs: parchment → oxblood. */
-const RUNG_DOT = ["#E7D9C1", "#C9A27E", "#9A5E4D", "#6E3A31"];
-
 /**
- * A ladder of substitutes, subtle at the bottom of the climb and Shakespearean at the top.
- * Tap one to see it in the line, copy it, or rate it to keep it in My Lexy.
+ * A ladder of substitutes, subtle at the foot and Shakespearean at the top. Open one to see it in
+ * the line, copy it, or rate it to keep it.
  */
 export function PhraseLadder({ ladder, keyPrefix }: { ladder: PhraseLadderResult; keyPrefix: string }) {
   const [open, setOpen] = useState<string | null>(null);
   const lexicon = useLexicon((s) => s.words);
 
   return (
-    <ol className="space-y-5">
+    <ol className="space-y-7">
       {ladder.rungs.map((rung) => {
-        const i = RUNGS.findIndex((r) => r.id === rung.level);
-        const def = RUNGS[i];
+        const def = RUNGS.find((r) => r.id === rung.level);
+        if (!def) return null;
         return (
-          <li key={rung.level} className="relative pl-6">
-            <span
-              aria-hidden
-              className="absolute left-0 top-1 rounded-full"
-              style={{ background: RUNG_DOT[i], width: 10 + i * 2, height: 10 + i * 2, marginLeft: -i }}
-            />
-            {i < RUNGS.length - 1 && (
-              <span aria-hidden className="absolute bottom-[-1.25rem] left-[4px] top-5 w-px bg-[#EDE8E0]" />
-            )}
-            <p className="flex flex-wrap items-baseline gap-x-2">
-              <span className={label}>{def.label}</span>
-              <span className="text-[11px] text-[#B0A898]">{def.hint}</span>
+          <li key={rung.level}>
+            <p className="text-[13px] text-muted">
+              <span className="font-medium text-ink-soft">{def.label}</span> · {def.hint.toLowerCase()}
             </p>
-            <div className="mt-2 space-y-2">
+            <ul className="mt-2 divide-y divide-line border-y border-line">
               {rung.options.map((o) => {
                 const key = `${keyPrefix}|${o.text.toLowerCase()}`;
                 const on = open === key;
                 const kept = lexicon[o.text.toLowerCase()];
                 return (
-                  <div
-                    key={key}
-                    className={`overflow-hidden rounded-2xl border bg-white transition ${
-                      on ? "border-[#1C1917]/15 shadow-[0_8px_30px_rgba(28,25,23,0.07)]" : "border-[#EDE8E0]"
-                    }`}
-                  >
+                  <li key={key}>
                     <button
                       type="button"
                       aria-expanded={on}
                       onClick={() => setOpen(on ? null : key)}
-                      className="flex min-h-12 w-full items-start justify-between gap-3 px-4 py-3 text-left"
+                      className="group flex w-full items-baseline justify-between gap-4 py-3 text-left"
                     >
                       <span className="min-w-0">
-                        <span className="block font-serif text-[17px] leading-snug text-[#1C1917]">{o.text}</span>
-                        {o.note && <span className="mt-0.5 block text-[13px] leading-snug text-[#6A6360]">{o.note}</span>}
+                        <span className="font-serif text-[1.15rem] leading-snug text-ink group-hover:text-accent">{o.text}</span>
+                        {o.note && <span className="ml-3 text-sm text-muted">{o.note}</span>}
                       </span>
-                      {kept ? (
-                        <span className="mt-0.5 shrink-0 text-xs font-semibold tabular-nums text-[#8B7355]">
-                          {kept.rating.toFixed(1)}
-                        </span>
-                      ) : (
-                        <span aria-hidden className={`mt-1 shrink-0 text-[#C8BFB0] transition ${on ? "rotate-45" : ""}`}>
-                          +
-                        </span>
-                      )}
+                      <span className="shrink-0 text-[13px] tabular-nums text-muted">
+                        {kept ? `kept · ${kept.rating.toFixed(1)}` : on ? "Close" : ""}
+                      </span>
                     </button>
-                    <AnimatePresence initial={false}>
-                      {on && (
-                        <motion.div
-                          initial={{ height: 0, opacity: 0 }}
-                          animate={{ height: "auto", opacity: 1 }}
-                          exit={{ height: 0, opacity: 0 }}
-                          transition={{ duration: 0.22 }}
-                        >
-                          <OptionDetail option={o} target={ladder.target} />
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
-                  </div>
+                    {on && <OptionDetail option={o} target={ladder.target} />}
+                  </li>
                 );
               })}
-            </div>
+            </ul>
           </li>
         );
       })}
@@ -110,25 +73,21 @@ function OptionDetail({ option, target }: { option: LadderOption; target: string
   }
 
   return (
-    <div className="space-y-4 border-t border-[#F5F0EA] px-4 pb-5 pt-4">
+    <div className="lexy-fade space-y-6 pb-6 pt-1">
       {option.line && (
-        <div className="flex items-start justify-between gap-3">
-          <p className="font-serif text-[17px] leading-relaxed text-[#1C1917]">
+        <div className="flex items-start justify-between gap-4">
+          <p className="font-serif text-[17px] leading-relaxed text-ink-soft">
             {splitByPhrases(option.line, [option.text]).map((s, i) =>
               s.mark == null ? (
                 <span key={i}>{s.text}</span>
               ) : (
-                <mark key={i} className="rounded-[3px] bg-[#EFE5D2] px-0.5 text-[#1C1917]">
+                <mark key={i} className="bg-accent/15 px-0.5 text-ink">
                   {s.text}
                 </mark>
               )
             )}
           </p>
-          <button
-            type="button"
-            onClick={() => void copy()}
-            className="min-h-9 shrink-0 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#8B7355] hover:text-[#1C1917]"
-          >
+          <button type="button" onClick={() => void copy()} className="shrink-0 text-[13px] text-muted hover:text-ink">
             {copied ? "Copied" : "Copy"}
           </button>
         </div>

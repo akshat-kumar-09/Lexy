@@ -5,32 +5,12 @@ import {
   type LexyTaskName,
 } from "@/lib/lexyApi";
 import { lexyFetch } from "@/lib/authFetch";
-import { normalizeRecallCheck, type RecallItem } from "@/lib/today";
-import { normalizeGameSentences, type GameSentences } from "@/lib/wordGame";
-import {
-  normalizeLandRead,
-  normalizeLandRep,
-  type LandRead,
-  type LandRep,
-  type LandSituation,
-} from "@/lib/land";
+import { normalizeRecallCheck, type RecallItem } from "@/lib/recall";
 import { normalizePhraseLadder, type PhraseLadderResult } from "@/lib/phraseLadder";
-import {
-  mostWornLook,
-  normalizeFitting,
-  normalizeMirror,
-  normalizeNamedVoice,
-  type Look,
-  type MirrorRead,
-  type NamedVoice,
-  type VoiceFitting,
-  type VoiceTrait,
-} from "@/lib/voice";
+import { cleanQuery, normalizeReverse, type ReverseResult } from "@/lib/search";
 import { clampVocabLevel } from "@/lib/vocabLevels";
 import type {
   DeepDiveResult,
-  FeelingNameCandidate,
-  FeelingNameResult,
   LexiconWord,
   MetaphorGridItem,
   MetaphorGridResponse,
@@ -84,9 +64,6 @@ function skipUnlessBlocking<T>(fallback: T) {
   };
 }
 
-function asObject(v: unknown): Record<string, unknown> {
-  return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
-}
 
 export async function readHandwriting(base64: string, mediaType: string): Promise<string> {
   const text = (await runTask<string>("handwriting", { image: base64, mediaType }))?.trim();
@@ -356,51 +333,6 @@ export function normalizeDeepDiveResult(raw: DeepDiveResult): DeepDiveResult {
   };
 }
 
-function asCandidate(raw: unknown): FeelingNameCandidate | null {
-  if (!raw || typeof raw !== "object") return null;
-  const o = raw as Record<string, unknown>;
-  const word = typeof o.word === "string" ? o.word.trim() : "";
-  if (!word) return null;
-  return {
-    word,
-    pronunciation: typeof o.pronunciation === "string" ? o.pronunciation : "",
-    part_of_speech: typeof o.part_of_speech === "string" ? o.part_of_speech : "",
-    definition: typeof o.definition === "string" ? o.definition : "",
-    origin: typeof o.origin === "string" ? o.origin : "",
-    why: typeof o.why === "string" ? o.why : "",
-    rewritten_phrase: typeof o.rewritten_phrase === "string" ? o.rewritten_phrase : "",
-  };
-}
-
-/**
- * Find the precise lemma (and a paste-ready rewrite) for a feeling described in the user's own words.
- */
-export async function nameFeeling(text: string): Promise<FeelingNameResult> {
-  const raw = asObject(await runTask<unknown>("name-feeling", { text: text.trim() }));
-
-  const primary = asCandidate(raw.primary);
-  if (!primary) throw new Error("Could not name that feeling — try a little more of the scene.");
-
-  const seen = new Set([primary.word.toLowerCase()]);
-  const neighbors: FeelingNameCandidate[] = [];
-  for (const n of Array.isArray(raw.neighbors) ? raw.neighbors : []) {
-    const c = asCandidate(n);
-    if (!c) continue;
-    const k = c.word.toLowerCase();
-    if (seen.has(k)) continue;
-    seen.add(k);
-    neighbors.push(c);
-    if (neighbors.length >= 3) break;
-  }
-
-  return {
-    vague_label: typeof raw.vague_label === "string" && raw.vague_label.trim() ? raw.vague_label.trim() : "that feeling",
-    why_not_that: typeof raw.why_not_that === "string" ? raw.why_not_that : "",
-    primary,
-    neighbors,
-  };
-}
-
 export interface SharpenInput {
   line: string;
   /** What they really mean — optional. */
@@ -473,34 +405,6 @@ export async function sharpenLine(input: SharpenInput): Promise<SharpenResult> {
   return result;
 }
 
-/** What Make it land sends about a situation: who it's for, and everything poured out so far. */
-function landInput(s: Pick<LandSituation, "who" | "change" | "where" | "pours">) {
-  return { who: s.who, change: s.change, where: s.where, pours: s.pours.map((p) => p.text) };
-}
-
-/** Make it land: Lexy's read of a situation — the core, the gap, their keepers, the moves. */
-export async function readSituation(s: Pick<LandSituation, "who" | "change" | "where" | "pours">): Promise<LandRead> {
-  const raw = await runTask<unknown>("land-read", landInput(s));
-  const read = normalizeLandRead(
-    raw,
-    s.pours.map((p) => p.text)
-  );
-  if (!read.core || !read.moves.length) throw new Error("Lexy couldn't read that one — try pouring out a little more.");
-  return read;
-}
-
-/** Make it land: score one rep — how well their own words will land with this person. */
-export async function scoreRep(
-  s: Pick<LandSituation, "who" | "change" | "where" | "pours" | "read">,
-  draft: string
-): Promise<LandRep> {
-  const d = draft.trim();
-  const raw = await runTask<unknown>("land-rep", { ...landInput(s), core: s.read?.core ?? "", draft: d });
-  const rep = normalizeLandRep(raw, d, new Date().toISOString());
-  if (!rep) throw new Error("Lexy couldn't score that one — try again.");
-  return rep;
-}
-
 /**
  * Turn a phrase: the words they tapped in their line (or the whole line, if it's short and
  * nothing was tapped) → substitutes from subtle to Shakespearean.
@@ -514,58 +418,15 @@ export async function findPhraseLadder(line: string, target: string): Promise<Ph
   return result;
 }
 
-/** One fitting: Lexy reads a piece written in today's look for what is already theirs. */
-export async function fitVoice(f: {
-  look: Look;
-  moment: string;
-  draft: string;
-  traits: VoiceTrait[];
-}): Promise<VoiceFitting> {
-  const draft = f.draft.trim();
-  const raw = await runTask<unknown>("voice-fit", {
-    look: f.look,
-    moment: f.moment,
-    draft,
-    traits: f.traits.map(({ name, detail, seen }) => ({ name, detail, seen })),
-  });
-  const fitting = normalizeFitting(raw, { look: f.look, moment: f.moment, draft }, new Date().toISOString());
-  if (!fitting) throw new Error("Lexy couldn't read that one — try again.");
-  return fitting;
-}
-
-/** Name the voice they've found, from their fittings (newest first). */
-export async function nameVoice(v: { traits: VoiceTrait[]; fittings: Pick<VoiceFitting, "draft" | "look">[] }): Promise<NamedVoice> {
-  const look = mostWornLook(v.fittings);
-  if (!look) throw new Error("Do a fitting or two first.");
-  const drafts = v.fittings.map((f) => f.draft).slice(0, 8);
-  const raw = await runTask<unknown>("voice-name", {
-    look,
-    traits: v.traits.map(({ name, detail, seen }) => ({ name, detail, seen })),
-    pieces: drafts,
-  });
-  const voice = normalizeNamedVoice(raw, { look, drafts, fittings: v.fittings.length }, new Date().toISOString());
-  if (!voice) throw new Error("Lexy couldn't name it this time — try again.");
-  return voice;
-}
-
-/** The mirror: what they're already wearing, from something they wrote the way they normally write. */
-export async function mirrorVoice(draft: string): Promise<MirrorRead> {
-  const d = draft.trim();
-  const raw = await runTask<unknown>("voice-mirror", { draft: d });
-  const read = normalizeMirror(raw, d, new Date().toISOString());
-  if (!read) throw new Error("Lexy couldn't read that one — try a few more lines.");
-  return read;
-}
-
 /**
- * Today's words, brought back: Lexy reads how each sits in their own sentence. Each word goes with
+ * Words brought back: Lexy reads how each sits in their own sentence. Each word goes with
  * its meaning and the rating they gave it, so Lexy can hold the words they love to a higher bar.
  */
 export async function checkRecall(
   items: { word: string; sentence: string; definition: string; rating: number }[]
 ): Promise<RecallItem[]> {
   const written = items.filter((it) => it.sentence.trim());
-  const raw = await runTask<unknown>("today-recall", {
+  const raw = await runTask<unknown>("recall-check", {
     items: written.map((it) => ({ word: it.word, sentence: it.sentence.trim(), definition: it.definition, rating: it.rating })),
   });
   return normalizeRecallCheck(
@@ -574,22 +435,11 @@ export async function checkRecall(
   );
 }
 
-/**
- * Jupiter's game: two fresh sentences with a blank for each word in play, written so the rest of
- * their ten can't fit. Each word goes with its rating, so the ones they love are shown at their best.
- */
-export async function wordGameSentences(play: LexiconWord[], others: string[]): Promise<Record<string, GameSentences>> {
-  const raw = await runTask<unknown>("word-game", {
-    play: play.map((w) => ({
-      word: w.word,
-      definition: w.lexy_definition || w.definition,
-      part_of_speech: w.part_of_speech,
-      rating: w.rating,
-    })),
-    others,
-  });
-  return normalizeGameSentences(
-    raw,
-    play.map((w) => w.word)
-  );
+/** Meaning → words: the English words that name what they described, best fit first. */
+export async function findWords(query: string): Promise<ReverseResult> {
+  const q = cleanQuery(query);
+  const raw = await runTask<unknown>("reverse", { query: q });
+  const result = normalizeReverse(raw, q);
+  if (!result.hits.length) throw new Error("Lexy couldn't find a word for that — try describing it another way.");
+  return result;
 }

@@ -36,8 +36,8 @@ type Props = {
 };
 
 const SIZES = {
-  large: { thumb: 36, track: "h-14", number: "text-4xl", nudge: "h-10 w-10 text-lg" },
-  compact: { thumb: 28, track: "h-10", number: "text-2xl", nudge: "h-8 w-8 text-base" },
+  large: { thumb: 26, track: "h-11", number: "text-3xl", nudge: "h-9 w-9 text-base" },
+  compact: { thumb: 22, track: "h-9", number: "text-2xl", nudge: "h-8 w-8 text-sm" },
 } as const;
 
 /**
@@ -51,8 +51,8 @@ export function RateBar({
   label = "Your rating",
   captureTyping = false,
   disabled = false,
-  hint = "Every rating teaches Lexy your taste",
-  ends = ["1 · not for me", "love it · 10"],
+  hint = "Slide to rate — Lexy learns your taste",
+  ends = ["not for me", "love it"],
   favourites = true,
 }: Props) {
   const s = SIZES[size];
@@ -225,62 +225,46 @@ export function RateBar({
 
   let status: React.ReactNode;
   if (dragging || typing) {
-    status = favourite ? (
-      <span className="text-[#1C7A40]">Favourite</span>
-    ) : (
-      <span className="text-[#8B7355]">{typing ? "Enter to save" : "Let go to save"}</span>
-    );
+    status = favourite ? <span className="text-good">A favourite</span> : <span>{typing ? "Enter to save" : "Let go to save"}</span>;
   } else if (showSaved) {
-    status = <span className="text-[#8B7355]">✓ Saved{favourite ? " · favourite" : ""}</span>;
+    status = <span>Saved{favourite ? " — a favourite" : ""}</span>;
   } else if (value === null) {
     status = (
-      <span className="italic text-[#8B7355]">
+      <span>
         {hint}
         {captureTyping && <span className="hidden [@media(pointer:fine)]:inline"> · or type 9.9</span>}
       </span>
     );
   } else {
-    status = favourite ? (
-      <span className="text-[#1C7A40]">Favourite</span>
-    ) : (
-      <span className="text-[#B0A898]">Slide to change</span>
-    );
+    status = favourite ? <span className="text-good">A favourite</span> : <span>Slide to change</span>;
   }
+
+  const nudge = `${s.nudge} flex items-center justify-center rounded-full leading-none text-muted transition-colors hover:bg-wash hover:text-ink`;
 
   return (
     <div className={disabled ? "pointer-events-none opacity-50" : undefined}>
       <div className="flex items-end justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#B0A898]">{label}</p>
-          <p className="mt-1 truncate text-[11px] font-medium" aria-live="polite">
+          <p className="text-[13px] font-medium text-muted">{label}</p>
+          <p className="mt-0.5 truncate text-[13px] text-muted" aria-live="polite">
             {status}
           </p>
         </div>
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1">
           {value !== null && !dragging && !typing && (
-            <button
-              type="button"
-              onClick={() => commit((value ?? 5) - 0.1)}
-              aria-label="Lower by a tenth"
-              className={`${s.nudge} flex items-center justify-center rounded-full border border-[#EDE8E0] bg-white leading-none text-[#8B7355] active:bg-[#F5EFE0] [@media(hover:hover)]:hover:border-[#8B7355]/50`}
-            >
+            <button type="button" onClick={() => commit((value ?? 5) - 0.1)} aria-label="Lower by a tenth" className={nudge}>
               −
             </button>
           )}
           <span
-            className={`${s.number} min-w-[2.6ch] text-right font-serif font-bold tabular-nums leading-none ${
-              shown === null ? "text-[#D4CCC0]" : "text-[#1C1917]"
+            className={`${s.number} min-w-[2.6ch] text-right font-serif tabular-nums leading-none ${
+              shown === null ? "text-line" : "text-ink"
             }`}
           >
             {shown === null ? "–" : shown.toFixed(1)}
           </span>
           {value !== null && !dragging && !typing && (
-            <button
-              type="button"
-              onClick={() => commit((value ?? 5) + 0.1)}
-              aria-label="Raise by a tenth"
-              className={`${s.nudge} flex items-center justify-center rounded-full border border-[#EDE8E0] bg-white leading-none text-[#8B7355] active:bg-[#F5EFE0] [@media(hover:hover)]:hover:border-[#8B7355]/50`}
-            >
+            <button type="button" onClick={() => commit((value ?? 5) + 0.1)} aria-label="Raise by a tenth" className={nudge}>
               +
             </button>
           )}
@@ -302,16 +286,15 @@ export function RateBar({
         onPointerCancel={onPointerCancel}
         onLostPointerCapture={() => dragging && setDragging(false)}
         onKeyDown={onKeyDown}
-        className={`relative mt-3 ${s.track} cursor-pointer select-none rounded-full bg-[#F1ECE3] shadow-[inset_0_1px_2px_rgba(28,25,23,0.08)] outline-none ring-[#8B7355]/25 focus-visible:ring-4 ${
+        className={`relative mt-3 ${s.track} cursor-pointer select-none rounded-full bg-wash outline-none focus-visible:ring-2 focus-visible:ring-accent/40 ${
           size === "large" ? "touch-none" : "touch-pan-y"
         }`}
       >
-        {/* Whole-number ticks */}
         <div className="pointer-events-none absolute inset-0" aria-hidden>
           {Array.from({ length: 10 }, (_, i) => (
             <span
               key={i}
-              className="absolute top-1/2 h-2 w-px -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#1C1917]/10"
+              className="absolute top-1/2 h-1.5 w-px -translate-x-1/2 -translate-y-1/2 bg-ink/10"
               style={{ left: `calc(${pad}px + ${i / 9} * (100% - ${pad * 2}px))` }}
             />
           ))}
@@ -319,38 +302,37 @@ export function RateBar({
 
         {shown !== null && (
           <div
-            className="pointer-events-none absolute inset-0 rounded-full"
+            className="pointer-events-none absolute inset-0 rounded-full bg-accent/25"
             aria-hidden
             style={{
-              background: "linear-gradient(90deg, #EFE6D6 0%, #D9C29A 45%, #B8996A 75%, #8B7355 100%)",
               clipPath: `inset(0 calc(100% - ${at}) 0 0 round 9999px)`,
-              transition: dragging ? "none" : "clip-path 0.25s cubic-bezier(0.16, 0.84, 0.44, 1)",
+              transition: dragging ? "none" : "clip-path 0.25s ease",
             }}
           />
         )}
 
         {shown === null && (
-          <span className="pointer-events-none absolute inset-0 flex items-center justify-center font-serif text-sm italic text-[#8B7355]">
+          <span className="pointer-events-none absolute inset-0 flex items-center justify-center font-serif text-[15px] italic text-muted">
             Slide to rate
           </span>
         )}
 
         {shown !== null && (
           <span
-            className="pointer-events-none absolute top-1/2 rounded-full border-2 border-[#8B7355] bg-[linear-gradient(145deg,#FFFDF9,#E6D9C2)] shadow-[0_2px_10px_rgba(28,25,23,0.18)]"
+            className="pointer-events-none absolute top-1/2 rounded-full border border-ink/50 bg-raised"
             aria-hidden
             style={{
               width: s.thumb,
               height: s.thumb,
               left: at,
               transform: `translate(-50%, -50%) scale(${dragging ? 1.08 : 1})`,
-              transition: dragging ? "transform 0.15s" : "left 0.25s cubic-bezier(0.16, 0.84, 0.44, 1), transform 0.15s",
+              transition: dragging ? "transform 0.15s" : "left 0.25s ease, transform 0.15s",
             }}
           />
         )}
       </div>
 
-      <div className="mt-1.5 flex justify-between text-[10px] font-medium text-[#B0A898]" aria-hidden>
+      <div className="mt-1.5 flex justify-between text-xs text-muted" aria-hidden>
         <span>{ends[0]}</span>
         <span>{ends[1]}</span>
       </div>

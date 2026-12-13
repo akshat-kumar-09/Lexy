@@ -1,33 +1,31 @@
 import type { Metadata, Viewport } from "next";
-import { FAVOURITE_THRESHOLD } from "@/lib/lexyCopy";
-import { Providers } from "@/components/Providers";
-import { DM_Sans, Libre_Baskerville } from "next/font/google";
-import "./globals.css";
+import { DM_Sans, Newsreader } from "next/font/google";
 import { AppShell } from "@/components/AppShell";
 import { LexiconCloudSync } from "@/components/LexiconCloudSync";
+import { Providers } from "@/components/Providers";
 import { RegisterSW } from "@/components/RegisterSW";
+import "./globals.css";
 
 const dmSans = DM_Sans({
   variable: "--font-dm-sans",
   subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
+  weight: ["400", "500", "600"],
 });
 
-const libre = Libre_Baskerville({
-  variable: "--font-libre-baskerville",
+const newsreader = Newsreader({
+  variable: "--font-newsreader",
   subsets: ["latin"],
-  weight: ["400", "700"],
   style: ["normal", "italic"],
 });
 
 export const metadata: Metadata = {
-  title: "Lexy — your wardrobe for words",
-  description: `Lexy (lexicon) learns your taste every time you rate a word. Deep Dive, Metaphors, Morning Scribble, and Articulate — favourites from ${FAVOURITE_THRESHOLD} up live in your lexicon.`,
+  title: "Lexy",
+  description: "A quiet place to spend time with words. Look up a word, or find the word for what you mean.",
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
     title: "Lexy",
-    statusBarStyle: "black-translucent",
+    statusBarStyle: "default",
   },
   icons: {
     icon: "/icon.svg",
@@ -36,19 +34,18 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#1C1917",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#FBF9F4" },
+    { media: "(prefers-color-scheme: dark)", color: "#161513" },
+  ],
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
 };
 
-export default function RootLayout({
-  children,
-}: Readonly<{
-  children: React.ReactNode;
-}>) {
+export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className={`${dmSans.variable} ${libre.variable} h-full overflow-x-clip antialiased`}>
+    <html lang="en" className={`${dmSans.variable} ${newsreader.variable} h-full antialiased`}>
       <body className="min-h-dvh touch-manipulation font-sans">
         <Providers>
           <RegisterSW />

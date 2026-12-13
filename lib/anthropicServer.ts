@@ -12,8 +12,8 @@ export function getAnthropic(): Anthropic | null {
 
 export const MISSING_CLAUDE_KEY = "Lexy's server is missing its Claude key. Set ANTHROPIC_API_KEY.";
 
-/** All the text a reply carries, in order. */
-export function replyText(msg: Anthropic.Message): string {
+/** All the text a reply carries, in order (a fallback reply carries other blocks too). */
+export function replyText(msg: { content: ReadonlyArray<{ type: string }> }): string {
   return msg.content
     .filter((b): b is Anthropic.TextBlock => b.type === "text")
     .map((b) => b.text)

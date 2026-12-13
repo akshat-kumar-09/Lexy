@@ -1,20 +1,60 @@
 @import "tailwindcss";
 
+/*
+ * Lexy's palette: paper, ink, and one warm accent. Everything else is a shade between them.
+ * Dark follows the system, so evenings stay as quiet as mornings.
+ */
 :root {
-  --lexy-parchment: #fefcf8;
-  --lexy-ink: #1c1917;
-  --lexy-gold: #8b7355;
-  --lexy-favourite: #1c7a40;
+  --paper: #fbf9f4;
+  --raised: #fffefb;
+  --wash: #f3efe6;
+  --line: #e6e0d4;
+  --ink: #1c1a17;
+  --ink-soft: #4d4842;
+  --muted: #8a8378;
+  --accent: #86683f;
+  --good: #44683b;
+  --warn: #8a5f1c;
+  --bad: #94402b;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #161513;
+    --raised: #1c1b18;
+    --wash: #22201c;
+    --line: #322f2a;
+    --ink: #ebe6dd;
+    --ink-soft: #bdb6aa;
+    --muted: #8c857a;
+    --accent: #cfae7c;
+    --good: #9cc08f;
+    --warn: #dcb16a;
+    --bad: #e29a85;
+    color-scheme: dark;
+  }
+}
+
+@theme inline {
+  --font-sans: var(--font-dm-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-newsreader), ui-serif, Georgia, serif;
+
+  --color-paper: var(--paper);
+  --color-raised: var(--raised);
+  --color-wash: var(--wash);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-good: var(--good);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
 }
 
 html {
-  font-size: 15px;
-}
-
-@media (min-width: 640px) {
-  html {
-    font-size: 16px;
-  }
+  font-size: 16px;
 }
 
 @media (min-width: 1024px) {
@@ -23,50 +63,29 @@ html {
   }
 }
 
-@media (min-width: 1440px) {
-  html {
-    font-size: 18px;
-  }
-}
-
-@theme inline {
-  --font-sans: var(--font-dm-sans), ui-sans-serif, system-ui, sans-serif;
-  --font-serif: var(--font-libre-baskerville), ui-serif, Georgia, serif;
-}
-
 body {
-  background: var(--lexy-parchment);
-  color: var(--lexy-ink);
+  background: var(--paper);
+  color: var(--ink);
   padding-left: env(safe-area-inset-left);
   padding-right: env(safe-area-inset-right);
 }
 
+::selection {
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
 a,
 button {
-  -webkit-tap-highlight-color: rgba(139, 115, 85, 0.16);
+  -webkit-tap-highlight-color: transparent;
 }
 
-.snap-x-scroll {
-  scroll-snap-type: x mandatory;
-  -webkit-overflow-scrolling: touch;
+:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 
-.snap-card {
-  scroll-snap-align: start;
-}
-
-/* ── Welcome story (LexyIntro) ─────────────────────────────── */
-@keyframes lexy-rise {
-  from {
-    opacity: 0;
-    transform: translateY(16px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
+/* A page arriving: a soft fade, nothing that moves. */
 @keyframes lexy-fade {
   from {
     opacity: 0;
@@ -76,210 +95,38 @@ button {
   }
 }
 
-@keyframes lexy-glow {
+.lexy-fade {
+  animation: lexy-fade 0.28s ease both;
+}
+
+/* Waiting for Lexy: a slow breath on the placeholder lines. */
+@keyframes lexy-breathe {
   0%,
   100% {
-    opacity: 0.55;
+    opacity: 0.45;
   }
   50% {
-    opacity: 1;
+    opacity: 0.9;
   }
 }
 
-.lexy-rise {
-  animation: lexy-rise 0.62s cubic-bezier(0.16, 0.84, 0.44, 1) both;
-}
-
-.lexy-fade {
-  animation: lexy-fade 0.85s ease both;
-}
-
-.lexy-glow {
-  animation: lexy-glow 2.4s ease-in-out infinite;
+.lexy-wait {
+  background: var(--wash);
+  border-radius: 9999px;
+  animation: lexy-breathe 1.8s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .lexy-rise,
   .lexy-fade,
-  .lexy-glow {
+  .lexy-wait {
     animation: none;
   }
 }
 
-/* ── Loading chase: a thread of light running the border ──── */
-@keyframes lexy-chase-spin {
-  to {
-    transform: rotate(360deg);
-  }
+/* Native <details> without the browser's triangle. */
+summary {
+  list-style: none;
 }
-
-.lexy-chase {
-  position: relative;
-  isolation: isolate;
-}
-
-.lexy-chase::before {
-  content: "";
-  position: absolute;
-  inset: -1.5px;
-  border-radius: inherit;
-  padding: 1.5px;
-  background: conic-gradient(
-    from 0deg,
-    transparent 0%,
-    transparent 55%,
-    #d4c4a8 70%,
-    #8b7355 82%,
-    #f5efe0 88%,
-    transparent 96%
-  );
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-  animation: lexy-chase-spin 1.3s linear infinite;
-  pointer-events: none;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .lexy-chase::before {
-    animation: none;
-  }
-}
-
-/* ── Orb home: drift, a slow ring of words, a shimmer on the unexplored ── */
-@keyframes lexy-orb-float {
-  0%,
-  100% {
-    transform: translate3d(0, 0, 0);
-  }
-  33% {
-    transform: translate3d(4px, -7px, 0);
-  }
-  66% {
-    transform: translate3d(-5px, 4px, 0);
-  }
-}
-
-.lexy-orb-float {
-  animation: lexy-orb-float 9s ease-in-out infinite;
-}
-
-@keyframes lexy-orb-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.lexy-orb-spin {
-  animation: lexy-orb-spin 90s linear infinite;
-}
-
-/* The highlight's position — registered so it can glide when the pointer moves. */
-@property --lx {
-  syntax: "<percentage>";
-  inherits: true;
-  initial-value: 34%;
-}
-
-@property --ly {
-  syntax: "<percentage>";
-  inherits: true;
-  initial-value: 26%;
-}
-
-.lexy-orb {
-  transition:
-    transform 0.5s cubic-bezier(0.16, 0.84, 0.44, 1),
-    --lx 0.9s cubic-bezier(0.16, 0.84, 0.44, 1),
-    --ly 0.9s cubic-bezier(0.16, 0.84, 0.44, 1);
-}
-
-/* Specular highlight plus a faint bounce of light pooled at the base, like glass. */
-.lexy-orb-sheen {
-  background:
-    radial-gradient(circle at var(--lx) var(--ly), rgba(255, 255, 255, 0.5) 0%, rgba(255, 255, 255, 0.12) 9%, rgba(255, 255, 255, 0) 27%),
-    radial-gradient(ellipse 66% 34% at 50% 97%, rgba(255, 255, 255, 0.15), rgba(255, 255, 255, 0) 72%);
-  mix-blend-mode: screen;
-}
-
-/* A hairline edge, brightest where the light falls. */
-.lexy-orb-rim {
-  padding: 1px;
-  background: linear-gradient(
-    155deg,
-    rgba(255, 255, 255, 0.5),
-    rgba(255, 255, 255, 0.06) 38%,
-    rgba(255, 255, 255, 0) 62%,
-    rgba(255, 255, 255, 0.16)
-  );
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-}
-
-/* Fine film grain — keeps gradients from looking like plastic. */
-.lexy-grain {
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.6 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
-  background-size: 160px 160px;
-}
-
-/* The same grain in ink — a paper texture for parchment backgrounds. */
-.lexy-paper {
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.7 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
-  background-size: 160px 160px;
-}
-
-/* Unexplored: a thin arc of light slowly orbiting the edge. */
-.lexy-orb-new {
-  padding: 1px;
-  background: conic-gradient(from 0deg, transparent 0%, transparent 60%, currentColor 82%, transparent 97%);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-  opacity: 0.6;
-  animation: lexy-chase-spin 7s linear infinite;
-}
-
-/* ── The chart: dotted orbits that travel, inner ones faster, as Kepler would have it ── */
-@keyframes lexy-orbit-travel {
-  to {
-    stroke-dashoffset: -80;
-  }
-}
-
-.lexy-orbit {
-  animation: lexy-orbit-travel 90s linear infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .lexy-orb-float,
-  .lexy-orb-spin,
-  .lexy-orb-new,
-  .lexy-orbit {
-    animation: none;
-  }
-}
-
-/* ── Skeleton shimmer: a page mid-arrival, not a dead box ──── */
-@keyframes lexy-shimmer-sweep {
-  0% {
-    background-position: -320px 0;
-  }
-  100% {
-    background-position: 320px 0;
-  }
-}
-
-.lexy-shimmer {
-  background-image: linear-gradient(90deg, #f0ebe0 25%, #faf6ee 37%, #f0ebe0 63%);
-  background-size: 320px 100%;
-  animation: lexy-shimmer-sweep 1.5s ease-in-out infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .lexy-shimmer {
-    animation: none;
-    background-image: none;
-    background-color: #f0ebe0;
-  }
+summary::-webkit-details-marker {
+  display: none;
 }

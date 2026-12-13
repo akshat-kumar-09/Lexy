@@ -1,5 +1,10 @@
-import { OrbHome } from "@/components/OrbHome";
+import { Search } from "@/components/Search";
+import { Suspense } from "react";
 
 export default function HomePage() {
-  return <OrbHome />;
+  return (
+    <Suspense fallback={null}>
+      <Search />
+    </Suspense>
+  );
 }

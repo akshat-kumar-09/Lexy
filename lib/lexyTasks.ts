@@ -1,10 +1,9 @@
 import type Anthropic from "@anthropic-ai/sdk";
-import { LAND_CHANGES, LAND_WHERE, type LandChange, type LandWhere } from "@/lib/land";
 import { isLexyTask, type LexyTaskName } from "@/lib/lexyApi";
-import { LEXY_COACH_MODEL } from "@/lib/model";
+import { LEXY_SEARCH_MODEL } from "@/lib/model";
+import { MAX_QUERY } from "@/lib/search";
 import { normalizeThreadList, threadsContextForPrompt } from "@/lib/threads";
 import { levelPromptBlock } from "@/lib/vocabLevels";
-import { OUTFITS, normalizeLook, outfitById, type Look } from "@/lib/voice";
 
 /**
  * Every Claude call Lexy makes, built on the server. The browser names a task and sends its
@@ -25,6 +24,10 @@ export interface BuiltLexyTask {
   effort?: "low" | "medium" | "high";
   /** Calls this spends from the daily allowance — more for the stronger model. Default 1. */
   cost?: number;
+  /** A JSON schema the reply must follow (structured outputs), for replies that must parse. */
+  schema?: Record<string, unknown>;
+  /** If the model declines, let the API hand the same request to a fallback model. */
+  fallback?: boolean;
 }
 
 export type LexyTaskBuild = BuiltLexyTask | { error: string };
@@ -164,50 +167,6 @@ ${JSON_ONLY}`;
 const TASTE_GRID_BATCH_SIZES = [5, 5, 5, 5, 5] as const;
 const TASTE_GRID_BATCH_LABELS = ["A", "B", "C", "D", "E"] as const;
 
-const NAME_FEELING_SYSTEM = `You are Lexy — warm, literary, never corporate. You are a lexicographer of inner life: you find the exact English lemma for a feeling as it actually happened, not a prettier synonym of the word they reached for.
-
-Return ONLY valid JSON matching this shape:
-{
-  "vague_label": "the imprecise word or short phrase they reached for (e.g. disappointment)",
-  "why_not_that": "one or two sentences: what their vague label names, and why it misses THIS situation",
-  "primary": {
-    "word": "lowercase lemma they should actually use",
-    "pronunciation": "IPA in slashes like /ʃəˈɡrɪn/",
-    "part_of_speech": "noun|adjective|verb|etc",
-    "definition": "one concise line (max ~22 words)",
-    "origin": "etymology, concise",
-    "why": "why THIS word captures the situation — the scene, not the category",
-    "rewritten_phrase": "their thought, same voice and roughly the same length, using this word naturally — ready to paste"
-  },
-  "neighbors": [
-    {
-      "word": "lowercase lemma",
-      "pronunciation": "IPA in slashes",
-      "part_of_speech": "noun|adjective|verb|etc",
-      "definition": "one concise line",
-      "origin": "etymology, concise",
-      "why": "when you would pick this instead of the primary — a distinct shade, not a duplicate",
-      "rewritten_phrase": "their thought rewritten with THIS word, same voice"
-    }
-  ]
-}
-
-The bar: name the situation, not the emotion-category. If they said they feel disappointed for starting books and failing to keep the commitment, do not return a synonym of disappointment (let down, saddened, or disheartened as a mere swap). Reach for the word that names the specific sting — e.g. chagrin (embarrassment at failing oneself), akrasia (the will slipping against better judgment), self-reproach (the scolding after). The primary should be the best single fit; neighbors are real alternatives a careful speaker might choose instead.
-
-Hard ban:
-- Lazy synonym swaps with no situational fit (sad → melancholy, angry → irate, happy → joyful, disappointed → disheartened) unless the situation truly is that shade and nothing sharper exists.
-- Motivational-poster language, therapy-speak, and invented or overly technical nonce words a serious reader would never say or write.
-- Returning their own vague label as the primary.
-
-Rules:
-- primary is required; all of its fields are required.
-- neighbors: exactly 2 or 3 items, each a distinct shade of the same situation — not near-duplicates of the primary or of each other.
-- Every word MUST have IPA pronunciation in slashes.
-- rewritten_phrase keeps their voice (contractions, register, first person if they used it). Do not inflate it into an essay; one or two sentences, paste-ready.
-- Prefer one exact English lemma a serious reader would actually say or write. Rare is fine when it is the right word; obscure for its own sake is not.
-- If they described a situation without naming an emotion, infer vague_label from the nearest common word they might have used.
-${JSON_ONLY}`;
-
 const SHARPEN_SYSTEM = `You are Lexy's sharpening editor — warm, literary, never corporate. Someone hands you their best attempt at a line. They can feel that more exact words exist; they just can't reach them. Sometimes they also tell you what they really mean and the tone they want.
 
 Your job: keep their meaning and their voice, and replace the vague, hedged or generic parts with words that name exactly what they mean.
@@ -303,118 +262,7 @@ Rules:
 - If the marked words are the whole line, "line" is the same as "text".
 ${JSON_ONLY}`;
 
-const LAND_READ_SYSTEM = `You are Lexy's expression coach — warm, direct and plain-spoken; never corporate, never therapy-speak. Someone knows something clearly in their head and needs to say it to a particular person so that it lands: so it actually changes what that person understands, believes, feels or does. They have poured it out raw — messy, repetitive, sometimes angry — and they may add more over time.
-
-You coach. You never ghostwrite: do not write the finished message or a full script. Short example lines are fine; the message must stay theirs.
-
-Return ONLY valid JSON matching this shape:
-{
-  "core": "the one sentence underneath everything they poured out — what they most need this person to take away, said plainly in their own voice (first person, their register)",
-  "gap": [
-    { "you_say": "something they are likely to say, close to their own words", "they_hear": "what THIS person will probably hear instead, and why it misfires" }
-  ],
-  "keep": ["their own strongest phrases, copied exactly from what they wrote"],
-  "moves": [
-    { "name": "the move as a short imperative, 2 to 7 words", "why": "why it works on THIS person, in one or two sentences", "line": "one example line in their voice — an illustration, not the message" }
-  ],
-  "flags": [
-    { "kind": "heat", "text": "one or two plain sentences" }
-  ],
-  "ask": "one short question that would most improve the next read, or an empty string"
-}
-
-How to read them:
-- The core translates their thinking into one sentence; it is not a summary. Find the claim or request that everything else serves.
-- Read the other person: what they care about, what they are proud of, what they will defend. Good moves turn the speaker's need into a gain for the listener.
-- Evidence beats argument: numbers, a demonstration, a test the other person can run themselves. If they mention real numbers or results, build on them.
-- Agree where the other person is right before asking them to move.
-- Don't pick fights the other person isn't having. Drop accusations, labels and absolutes ("hypocritical", "always", "everyone"), and analogies that cast the listener as behind the times; reach for comparisons from the listener's own world.
-- A clear request, or a deal the other person can say yes to, beats a complaint.
-
-Flags — 0 to 3, only when they apply. "kind" is one of:
-- "heat": the pour is angry or hurt. Name it kindly, and advise them to write it now but say it when calm — in person, not as a long text.
-- "check": a claim, number or estimate to verify before they use it; say how to check it quickly.
-- "separate": a bigger issue mixed in (a title, money, the relationship itself) that deserves its own conversation.
-
-Rules:
-- gap: 2 to 5 items. you_say stays close to their words; they_hear is specific to this person, never generic.
-- keep: 1 to 4 phrases copied EXACTLY (same words, same spelling) from what they wrote, each under 25 words — true, vivid and usable as they are.
-- moves: exactly 3 or 4, most powerful first. Each line under 35 words, in their voice and register: keep their dialect and casualness; never make them sound like a corporate memo.
-- Plain, warm British English unless they write otherwise. No markdown, no emojis.
-- If something essential is missing (who this person is to them, or what they want to happen), still do your best and use "ask" for it.
-${JSON_ONLY}`;
-
-const LAND_REP_SYSTEM = `You are Lexy's expression coach — warm, direct and honest. Someone is practising how to say something to a particular person so it lands. They wrote a rep: their own attempt, the way they would actually say it. Score it and give exactly one move. Never rewrite it for them.
-
-Return ONLY valid JSON matching this shape:
-{
-  "lands": 6,
-  "they_hear": "what THIS person will most likely hear or feel, in one or two sentences",
-  "keep": ["phrases from their rep that work, copied word for word"],
-  "move": { "name": "the single change that would lift it most, as a short imperative, 2 to 7 words", "why": "one or two sentences: why, for this person", "line": "one short example of that move in their voice, or an empty string" }
-}
-
-Scoring — an integer from 1 to 10. Be honest: inflated scores teach nothing.
-- 9–10: would land as it is. A clear ask, framed as a gain for them, nothing to get defensive about.
-- 7–8: lands with one fix.
-- 5–6: the content is right; the framing will cost them.
-- 3–4: likely to backfire — the listener will defend themselves instead of listening.
-- 1–2: will start a fight or shut the door.
-
-Rules:
-- keep: 0 to 3 phrases copied EXACTLY from their rep.
-- move: exactly one — the highest-leverage change, not a list. If the rep scores 9 or 10, the move is a small polish.
-- Judge it for THIS person, this medium and the change they want, using the situation below.
-- Plain, warm British English unless they write otherwise. No markdown, no emojis.
-${JSON_ONLY}`;
-
-const VOICE_FIT_SYSTEM = `You are Lexy's voice tailor: warm, perceptive and honest; never gushing, never corporate. Someone is finding their own voice in writing. From five "outfits" (styles of language, each shown as a short piece about the same evening) they chose what to wear today: one outfit, or up to three layered like clothes, the first underneath as the body of their voice, the next over it, and the last a touch on top. Now they write short pieces about their own life in it. Your job is to help the look become theirs: notice what is already uniquely them, where they are wearing the style like a costume, and the one alteration that would make it fit them better.
-
-You coach. You never ghostwrite: never rewrite their piece and never hand them a finished line to copy. Point at their own words.
-
-Return ONLY valid JSON matching this shape:
-{
-  "yours": 6,
-  "fits": ["phrases from their piece where the style and the person meet, copied word for word"],
-  "pulls": [{ "phrase": "a phrase copied word for word where the style is worn like a costume", "why": "one sentence: what feels borrowed or forced about it" }],
-  "signature": [{ "name": "a trait of THEIR voice, 2 to 5 words", "detail": "one sentence naming what they do, pointing at their own words" }],
-  "alteration": { "name": "the single change for their next piece, as a short imperative, 2 to 7 words", "why": "one or two sentences: why it would make the outfit fit them" }
-}
-
-"yours" is an integer from 1 to 10: how much this sounds like one particular person rather than the outfits, or anyone at all. Be honest; an inflated score teaches nothing.
-- 9-10: their own. You would know it was them with no name on it; the style serves them.
-- 7-8: almost theirs. The look fits, and their own turns of phrase show through.
-- 4-6: wearing it. Competent in the style, but much of it is borrowed or generic.
-- 1-3: borrowed. Imitating the example pieces, or generic writing anyone could have produced.
-
-Rules:
-- fits: 0 to 3 phrases, each copied EXACTLY from their piece.
-- pulls: 0 to 2, only real ones. If nothing pulls, return an empty list. Each phrase is copied EXACTLY.
-- signature: 1 to 3 traits that are theirs, not the outfits': habits of rhythm, imagery, humour, who they talk to, word choice, what they notice. Traits already found are listed below; when one shows up again, reuse its name exactly so it can grow stronger. Add a new trait only for something genuinely new.
-- alteration: exactly one, the highest-leverage change. Push toward them, never toward the example pieces: do not ask them to sound more like those pieces. With layers, judge whether the layers sit well together (a light touch on top should stay a touch).
-- Judge the voice, not the life: never comment on whether their experiences, opinions or feelings are right.
-- Plain, warm British English. No markdown, no emojis.
-${JSON_ONLY}`;
-
-const VOICE_NAME_SYSTEM = `You are Lexy's voice tailor. Someone has been finding their own voice in writing: they wore "outfits" (styles of language, sometimes layered) and wrote a number of short pieces about their own life, tailoring them until the voice became theirs. Now name the voice they have found, the way you would name a well-made garment: simple, specific and true to them, never grand.
-
-Return ONLY valid JSON matching this shape:
-{
-  "name": "their voice in 2 to 5 words, concrete and a little surprising, e.g. Linen with the sleeves rolled; never a cliche like authentic storyteller",
-  "line": "one sentence, said to them, describing how they sound at their best",
-  "traits": [{ "name": "2 to 5 words", "detail": "one sentence, pointing at their own words" }],
-  "lines": ["their best lines, copied word for word from their pieces"],
-  "next": "one sentence: the one thing to keep working on"
-}
-
-Rules:
-- traits: 3 to 5, the ones most consistently theirs across the pieces, not traits of the outfit.
-- lines: 2 to 4, each copied EXACTLY from one of their pieces, under 30 words each.
-- The name may borrow from the look they wear most, but should say how they have made it theirs.
-- Never write new lines for them. Plain, warm British English. No markdown, no emojis.
-${JSON_ONLY}`;
-
-const TODAY_RECALL_SYSTEM = `You are Lexy, a language coach. Each day a person brings back a few words they chose to keep in their own lexicon, and uses each one in a sentence of their own. You read how each word sits in their sentence.
+const RECALL_SYSTEM = `You are Lexy, a language coach. A person brings back a few words they chose to keep in their own lexicon, and uses each one in a sentence of their own. You read how each word sits in their sentence.
 
 Each word comes with the rating they gave it, out of 10. The rating is their taste: how much they love the word and want it to be theirs. Read it. A word rated 8 or more is one they want to own, so hold it to its fullest, most exact sense, and say what would make it sing. A word rated lower is one they are still deciding about, so be lighter: say whether it worked.
 
@@ -428,37 +276,54 @@ And a note: one or two short sentences, plain and warm, under 40 words, about th
 Reply with JSON only, one item per word, in the order given:
 {"items":[{"word":"...","verdict":"fits","note":"..."}]}`;
 
-const WORD_GAME_SYSTEM = `You are Lexy, a language coach, setting a word game. Someone has just met ten words and rated each one out of 10. The rating is their taste: how much they want the word to be theirs. Now they play with the ones they rated highest.
+const REVERSE_SYSTEM = `You are Lexy's reverse dictionary. Someone describes a meaning, and you find the English words that name it — with a lexicographer's precision and a reader's ear.
 
-For each word in play, write two sentences, each with one blank written as ___ where that exact word goes, in exactly the form given: never a plural, a past tense or any other form.
-- Use the meaning given. Set each sentence in a vivid, everyday moment from adult life: work, friends, family, love, food, travel, the city. Make the two moments different.
-- The words around the blank must make this word the clear best fit, and rule out every other word on their list of ten.
-- Read the rating. For a word rated 8 or more, show it at its best, in a moment where they'd be glad to have it. For a word rated lower, keep the sentence plain and clear.
-- 10 to 22 words each. Never use the word, or any form of it, anywhere else in the sentence.
-- Plain, warm British English. No markdown, no emojis.
+They may write a definition ("someone who keeps their thoughts to themselves"), a question ("what's the word for when…"), a situation or a feeling ("the sting of breaking a promise to yourself"), a plain word they want a better one for, or a half-remembered word with clues ("starts with p, means stubborn"). Read what they mean, not just the words they used.
 
-Reply with JSON only, one item per word in play, in the order given:
-{"items":[{"word":"...","sentence":"... ___ ...","sentence2":"... ___ ..."}]}`;
+Return the words a careful speaker would actually reach for, best fit first:
+- The first word is the closest single fit. Each one after it is a real alternative with its own shade — never a near-duplicate of another on the list.
+- Prefer single words. An established compound or fixed phrase (tight-lipped, sotto voce) is welcome when it is the natural answer.
+- Rare is welcome when it is exact; obscure for its own sake is not. Never invent words, and leave out coinages that standard dictionaries don't list.
+- Name the specific thing they describe, not its broad category: a lazy synonym of a word they already used is only right when nothing sharper exists.
+- Honour every clue they give — a starting letter, a length, a part of speech, a register, a language of origin. When they give clues, every word must satisfy them.
+- Keep the part of speech their description implies ("someone who…" wants an adjective or a noun for a person; "the act of…" wants a noun).
 
-const VOICE_MIRROR_SYSTEM = `You are Lexy's voice tailor, holding up a mirror. Someone isn't sure which "outfit" of language is theirs, so they wrote first, the way they normally write. Read it and tell them what they are already wearing, across five outfits:
+Example — "a long angry speech scolding someone": tirade (a long outburst of angry criticism), harangue (a lecture delivered at someone, often to a crowd), diatribe (bitter attack, often in writing), philippic (formal, fierce denunciation), screed (long, ranting piece of writing), dressing-down (an informal scolding of one person).
 
-${OUTFITS.map((o) => `- ${o.id}: ${o.name} (${o.garment.toLowerCase()}). ${o.feel} Cut: ${o.cut.join("; ")}.`).join("\n")}
+Fields:
+- word: the headword as normally written, lowercase unless it is always capitalised.
+- pronunciation: IPA in slashes, British first if it differs.
+- part_of_speech: noun, verb, adjective, adverb or phrase.
+- definition: the sense that fits their meaning, in one plain line of at most 16 words.
+- fit: one short line of at most 16 words — when you'd choose this word over the others.
+- note: an empty string, unless something must be said: English has no single word for this (still give the nearest words and phrases), or you read an ambiguous description one particular way.
 
-Return ONLY valid JSON matching this shape:
-{
-  "blend": [{ "outfit": "linen", "share": 60, "evidence": ["their own words that show it, copied word for word"] }],
-  "read": "one or two warm sentences, said to them: what they already wear, and what is theirs beyond any outfit",
-  "look": ["linen", "denim"],
-  "why": "one sentence: why this look would suit them"
-}
+Give six words when six genuinely fit; never fewer than three, never more than eight.`;
 
-Rules:
-- blend: only outfits genuinely present, as whole-number shares adding up to 100, largest first. Most writing is mostly one outfit with a little of one or two others; don't spread it evenly to be kind.
-- evidence: 0 to 2 phrases per outfit, each copied EXACTLY from their piece.
-- look: one to three outfit ids to wear next, the first underneath (the body of their voice) and the last on top. Usually their strongest outfit first; add a layer only if it is clearly present or would clearly help.
-- outfit values are exactly one of: ${OUTFITS.map((o) => o.id).join(", ")}.
-- Judge the voice, not the life. Never rewrite their piece. Plain, warm British English. No markdown, no emojis.
-${JSON_ONLY}`;
+/** The reply's shape, enforced by structured outputs so search never fails on a stray comma. */
+const REVERSE_SCHEMA = {
+  type: "object",
+  properties: {
+    words: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          word: { type: "string" },
+          pronunciation: { type: "string" },
+          part_of_speech: { type: "string" },
+          definition: { type: "string" },
+          fit: { type: "string" },
+        },
+        required: ["word", "pronunciation", "part_of_speech", "definition", "fit"],
+        additionalProperties: false,
+      },
+    },
+    note: { type: "string" },
+  },
+  required: ["words", "note"],
+  additionalProperties: false,
+} as const;
 
 /* ---------- Input checks ---------- */
 
@@ -467,30 +332,14 @@ class TaskInputError extends Error {}
 const LIMITS = {
   lexiconRows: 1000,
   recallItems: 5,
-  /** Jupiter's game: words in play, and the rest of their ten. */
-  gameWords: 5,
-  gameOthers: 12,
   word: 80,
   scribble: 12_000,
-  feeling: 4000,
   line: 1500,
   intent: 800,
   tone: 60,
   /** Turn a phrase: their line, and the words in it they want to change. */
   phraseLine: 600,
   phraseTarget: 120,
-  /** Make it land: who it's for, each thing poured out, all of it together, and one rep. */
-  landWho: 300,
-  landPour: 8000,
-  landPours: 24_000,
-  landRep: 3000,
-  landCore: 400,
-  /** Your voice: a fitting, the moment it's about, and everything sent to name the voice. */
-  voicePiece: 3000,
-  voiceMoment: 200,
-  voiceTraits: 12,
-  voicePieces: 8,
-  voiceAll: 20_000,
   imageChars: 4_200_000,
   /** Arrays longer than this are refused outright rather than trimmed. */
   rawList: 3000,
@@ -746,14 +595,24 @@ function handwriting(input: Record<string, unknown>): BuiltLexyTask {
   };
 }
 
-function nameFeeling(input: Record<string, unknown>): BuiltLexyTask {
-  const body = text(input.text, LIMITS.feeling, "feeling");
+/* ---------- Search ---------- */
+
+/** Meaning → words: a description in, the words that name it out. */
+function reverse(input: Record<string, unknown>): BuiltLexyTask {
+  const query = typeof input.query === "string" ? input.query.replace(CONTROL_CHARS, " ").replace(/\s+/g, " ").trim() : "";
+  if (!query) throw new TaskInputError("Describe what you're looking for first.");
+  if (query.length > MAX_QUERY) throw new TaskInputError("That's longer than a search can be — try describing it more briefly.");
   return {
-    task: "name-feeling",
-    system: NAME_FEELING_SYSTEM,
-    content: `They wrote:\n\n${body}`,
-    maxTokens: 1536,
+    task: "reverse",
+    system: REVERSE_SYSTEM,
+    content: `What they're looking for:\n"""${query}"""`,
+    maxTokens: 6000,
     output: "json",
+    model: LEXY_SEARCH_MODEL,
+    effort: "low",
+    schema: REVERSE_SCHEMA,
+    fallback: true,
+    cost: 2,
   };
 }
 
@@ -805,204 +664,10 @@ function phraseLadder(input: Record<string, unknown>): BuiltLexyTask {
   };
 }
 
-/* ---------- Make it land ---------- */
+/* ---------- Recall ---------- */
 
-function oneOf<T extends string>(v: unknown, allowed: readonly T[]): T | null {
-  return typeof v === "string" && (allowed as readonly string[]).includes(v) ? (v as T) : null;
-}
-
-/** Everything they've poured out, oldest first — the newest pieces win when it's too much. */
-function landPours(v: unknown): string[] {
-  const all = list(v)
-    .map((p) => (typeof p === "string" ? p.replace(CONTROL_CHARS, "").trim() : ""))
-    .filter(Boolean)
-    .map((p) => p.slice(0, LIMITS.landPour));
-  const kept: string[] = [];
-  let total = 0;
-  for (let i = all.length - 1; i >= 0; i--) {
-    if (total + all[i].length > LIMITS.landPours) break;
-    kept.unshift(all[i]);
-    total += all[i].length;
-  }
-  if (!kept.length) throw new TaskInputError("Pour out what you want to say first.");
-  return kept;
-}
-
-const CHANGE_WORDS: Record<LandChange, string> = {
-  understand: "understand something",
-  believe: "believe something",
-  feel: "feel something",
-  act: "do something",
-};
-
-function landSituation(input: Record<string, unknown>): string {
-  const who = text(input.who, LIMITS.landWho, "who it's for");
-  const change = oneOf<LandChange>(input.change, LAND_CHANGES);
-  const where = oneOf<LandWhere>(input.where, LAND_WHERE);
-  return [
-    `Who it's for: ${who}`,
-    `What should change in them: ${change ? `they should ${CHANGE_WORDS[change]}` : "(not said — infer it)"}`,
-    `Where they'll say it: ${where ?? "(not said)"}`,
-  ].join("\n");
-}
-
-function landRead(input: Record<string, unknown>): BuiltLexyTask {
-  const situation = landSituation(input);
-  const pours = landPours(input.pours);
-  return {
-    task: "land-read",
-    system: LAND_READ_SYSTEM,
-    content: `${situation}\n\nWhat they poured out, oldest first:\n\n${pours
-      .map((p, i) => `--- ${i + 1} ---\n${p}`)
-      .join("\n\n")}`,
-    maxTokens: 8000,
-    output: "json",
-    model: LEXY_COACH_MODEL,
-    effort: "medium",
-    cost: 3,
-  };
-}
-
-function landRep(input: Record<string, unknown>): BuiltLexyTask {
-  const situation = landSituation(input);
-  const draft = text(input.draft, LIMITS.landRep, "rep");
-  const core = optionalText(input.core, LIMITS.landCore, "core");
-  // The rep is judged against the situation; the latest few pieces of context are plenty.
-  const pours = landPours(input.pours);
-  let context = pours.join("\n\n");
-  if (context.length > 8000) context = `…${context.slice(-8000)}`;
-  return {
-    task: "land-rep",
-    system: LAND_REP_SYSTEM,
-    content: [
-      situation,
-      core ? `The core of what they need to land: ${core}` : "",
-      `Background they gave, in their own words:\n"""${context}"""`,
-      `Their rep:\n"""${draft}"""`,
-    ]
-      .filter(Boolean)
-      .join("\n\n"),
-    maxTokens: 4000,
-    output: "json",
-    model: LEXY_COACH_MODEL,
-    effort: "low",
-    cost: 2,
-  };
-}
-
-/* ---------- Your voice ---------- */
-
-const LAYER_ROLES = ["underneath: the body of their voice", "over it", "a touch on top"];
-
-/** What they're wearing, layer by layer, with each outfit's cut and example piece. */
-function lookBlock(look: Look): string {
-  const head =
-    look.length === 1
-      ? `What they're wearing: ${outfitById(look[0]).name}.`
-      : `What they're wearing, in layers: ${look.map((id, i) => `${outfitById(id).name} (${LAYER_ROLES[i]})`).join("; ")}.`;
-  const layers = look.map((id) => {
-    const o = outfitById(id);
-    return [
-      `${o.name} (${o.garment.toLowerCase()}): "${o.feel}"`,
-      `How it's cut:\n${o.cut.map((c) => `- ${c}`).join("\n")}`,
-      `Its example piece, for reference only (they are not meant to copy it):\n"""${o.piece}"""`,
-    ].join("\n");
-  });
-  return [head, ...layers].join("\n\n");
-}
-
-/** The traits of their voice found so far, as Lexy last described them. */
-function voiceTraits(v: unknown): string {
-  const lines = list(v)
-    .slice(0, LIMITS.voiceTraits)
-    .map((t) => {
-      const o = (t && typeof t === "object" ? t : {}) as Record<string, unknown>;
-      const name = typeof o.name === "string" ? o.name.replace(CONTROL_CHARS, "").replace(/\s+/g, " ").trim().slice(0, 60) : "";
-      const detail = typeof o.detail === "string" ? o.detail.replace(CONTROL_CHARS, "").replace(/\s+/g, " ").trim().slice(0, 300) : "";
-      const seen = typeof o.seen === "number" && o.seen > 1 ? ` (seen ${Math.min(99, Math.floor(o.seen))} times)` : "";
-      return name ? `- ${name}${seen}: ${detail}` : "";
-    })
-    .filter(Boolean);
-  return lines.length ? lines.join("\n") : "(none yet)";
-}
-
-/** The look comes as outfit ids, checked against Lexy's own five; the text is always Lexy's. */
-function lookOf(input: Record<string, unknown>): Look {
-  const look = normalizeLook(Array.isArray(input.look) ? input.look : [input.outfit]);
-  if (!look.length) throw new TaskInputError("Pick something to wear first.");
-  return look;
-}
-
-function voiceFit(input: Record<string, unknown>): BuiltLexyTask {
-  const look = lookOf(input);
-  const draft = text(input.draft, LIMITS.voicePiece, "piece");
-  const moment = optionalText(input.moment, LIMITS.voiceMoment, "moment");
-  return {
-    task: "voice-fit",
-    system: VOICE_FIT_SYSTEM,
-    content: [
-      lookBlock(look),
-      `Traits of their own voice found so far:\n${voiceTraits(input.traits)}`,
-      `What they chose to write about: ${moment || "(a moment of their own)"}`,
-      `Their piece:\n"""${draft}"""`,
-    ].join("\n\n"),
-    maxTokens: 4000,
-    output: "json",
-    model: LEXY_COACH_MODEL,
-    effort: "low",
-    cost: 2,
-  };
-}
-
-function voiceName(input: Record<string, unknown>): BuiltLexyTask {
-  const look = lookOf(input);
-  // Their newest pieces, as many as fit.
-  const all = list(input.pieces)
-    .map((p) => (typeof p === "string" ? p.replace(CONTROL_CHARS, "").trim().slice(0, LIMITS.voicePiece) : ""))
-    .filter(Boolean)
-    .slice(0, LIMITS.voicePieces);
-  const pieces: string[] = [];
-  let total = 0;
-  for (const p of all) {
-    if (total + p.length > LIMITS.voiceAll) break;
-    pieces.push(p);
-    total += p.length;
-  }
-  if (!pieces.length) throw new TaskInputError("Write a few pieces in your outfit first.");
-  return {
-    task: "voice-name",
-    system: VOICE_NAME_SYSTEM,
-    content: [
-      `The look they wear most. ${lookBlock(look)}`,
-      `Traits of their own voice found over their fittings:\n${voiceTraits(input.traits)}`,
-      `Their pieces, newest first:\n\n${pieces.map((p, i) => `--- ${i + 1} ---\n${p}`).join("\n\n")}`,
-    ].join("\n\n"),
-    maxTokens: 6000,
-    output: "json",
-    model: LEXY_COACH_MODEL,
-    effort: "medium",
-    cost: 3,
-  };
-}
-
-function voiceMirror(input: Record<string, unknown>): BuiltLexyTask {
-  const draft = text(input.draft, LIMITS.voicePiece, "piece");
-  return {
-    task: "voice-mirror",
-    system: VOICE_MIRROR_SYSTEM,
-    content: `What they wrote, the way they normally write:\n"""${draft}"""`,
-    maxTokens: 4000,
-    output: "json",
-    model: LEXY_COACH_MODEL,
-    effort: "low",
-    cost: 2,
-  };
-}
-
-/* ---------- Today ---------- */
-
-/** The words that came back today: each with its meaning, their rating and their sentence. */
-function todayRecall(input: Record<string, unknown>): BuiltLexyTask {
+/** Words that came back: each with its meaning, their rating and their sentence. */
+function recallCheck(input: Record<string, unknown>): BuiltLexyTask {
   const items = list(input.items)
     .slice(0, LIMITS.recallItems)
     .map((v) => {
@@ -1016,8 +681,8 @@ function todayRecall(input: Record<string, unknown>): BuiltLexyTask {
     .filter((it) => it.word && it.sentence);
   if (!items.length) throw new TaskInputError("Write a sentence with your word first.");
   return {
-    task: "today-recall",
-    system: TODAY_RECALL_SYSTEM,
+    task: "recall-check",
+    system: RECALL_SYSTEM,
     content: items
       .map(
         (it, i) =>
@@ -1026,34 +691,6 @@ function todayRecall(input: Record<string, unknown>): BuiltLexyTask {
           }\nTheir sentence: """${it.sentence}"""`
       )
       .join("\n\n"),
-    maxTokens: 1500,
-    output: "json",
-  };
-}
-
-function wordGame(input: Record<string, unknown>): BuiltLexyTask {
-  const play = list(input.play)
-    .slice(0, LIMITS.gameWords)
-    .map((v) => {
-      const o = v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
-      const meaning = typeof o.definition === "string" ? o.definition.replace(CONTROL_CHARS, " ").replace(/\s+/g, " ").trim().slice(0, 300) : "";
-      return { word: oneLine(o.word), pos: oneLine(o.part_of_speech), meaning, rating: ratingOf(o.rating) };
-    })
-    .filter((w) => w.word);
-  if (!play.length) throw new TaskInputError("Rate a few words first.");
-  const inPlay = new Set(play.map((w) => w.word.toLowerCase()));
-  const others = wordList(input.others, LIMITS.gameOthers).filter((w) => !inPlay.has(w.toLowerCase()));
-  return {
-    task: "word-game",
-    system: WORD_GAME_SYSTEM,
-    content: `Words in play:\n${play
-      .map(
-        (w, i) =>
-          `${i + 1}. "${w.word}"${w.pos ? ` (${w.pos})` : ""}${w.rating != null ? `, which they rated ${w.rating}/10` : ""}. Meaning: ${
-            w.meaning || "its usual sense"
-          }`
-      )
-      .join("\n")}\n\nThe rest of their ten, which must not fit any blank: ${others.length ? others.join(", ") : "none"}`,
     maxTokens: 1500,
     output: "json",
   };
@@ -1080,26 +717,14 @@ export function buildLexyTask(task: unknown, rawInput: unknown): LexyTaskBuild {
         return scribble(task, input);
       case "handwriting":
         return handwriting(input);
-      case "name-feeling":
-        return nameFeeling(input);
+      case "reverse":
+        return reverse(input);
       case "sharpen":
         return sharpen(input);
       case "phrase-ladder":
         return phraseLadder(input);
-      case "land-read":
-        return landRead(input);
-      case "land-rep":
-        return landRep(input);
-      case "voice-fit":
-        return voiceFit(input);
-      case "voice-name":
-        return voiceName(input);
-      case "voice-mirror":
-        return voiceMirror(input);
-      case "today-recall":
-        return todayRecall(input);
-      case "word-game":
-        return wordGame(input);
+      case "recall-check":
+        return recallCheck(input);
     }
   } catch (e) {
     if (e instanceof TaskInputError) return { error: e.message };

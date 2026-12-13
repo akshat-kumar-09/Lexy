@@ -9,8 +9,8 @@ import { currentUserId, signInBroken } from "@/lib/serverAuth";
 import { spendAllowance } from "@/lib/usage";
 import { NextRequest, NextResponse } from "next/server";
 
-/** Make it land's coach thinks before it answers, so allow it more than a word lookup needs. */
-export const maxDuration = 120;
+/** Search thinks briefly before it answers; a page of handwriting takes a moment too. */
+export const maxDuration = 60;
 
 /** Room for a handwriting photo (Vercel caps request bodies at 4.5 MB). */
 const MAX_BODY_BYTES = 4_400_000;
@@ -54,13 +54,31 @@ export async function POST(req: NextRequest) {
 
   let text: string;
   try {
-    const msg = await client.messages.create({
+    const outputConfig =
+      built.effort || built.schema
+        ? {
+            output_config: {
+              ...(built.effort ? { effort: built.effort } : {}),
+              ...(built.schema ? { format: { type: "json_schema" as const, schema: built.schema } } : {}),
+            },
+          }
+        : {};
+    const params = {
       model: built.model ?? LEXY_MODEL,
       max_tokens: built.maxTokens,
-      ...(built.effort ? { output_config: { effort: built.effort } } : {}),
+      ...outputConfig,
       ...(built.system ? { system: built.system } : {}),
-      messages: [{ role: "user", content: built.content }],
-    });
+      messages: [{ role: "user" as const, content: built.content }],
+    };
+    // A declined request can be handed to a fallback model inside the same call (search only).
+    const msg = built.fallback
+      ? await client.beta.messages.create({
+          ...params,
+          messages: params.messages as Anthropic.Beta.BetaMessageParam[],
+          betas: ["server-side-fallback-2026-07-01"],
+          fallbacks: "default",
+        })
+      : await client.messages.create(params);
     if (msg.stop_reason === "refusal") return fail(422, "Lexy can't help with that one.");
     if (msg.stop_reason === "max_tokens") console.error(`lexy ${built.task}: reply hit max_tokens`);
     text = replyText(msg);

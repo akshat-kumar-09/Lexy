@@ -2,34 +2,42 @@
 
 import { isSignInNeeded } from "@/lib/lexyApi";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
+import { Suspense } from "react";
+
+function SignInInvite({ message, className }: { message: string; className: string }) {
+  const pathname = usePathname() || "/";
+  const params = useSearchParams()?.toString();
+  const back = encodeURIComponent(params ? `${pathname}?${params}` : pathname);
+  return (
+    <div className={`rounded-2xl border border-line px-5 py-5 ${className}`}>
+      <p className="font-serif text-lg text-ink">{message}</p>
+      <p className="mt-1 text-sm leading-relaxed text-muted">Signing in keeps your words with you on every device.</p>
+      <Link
+        href={`/sign-in?redirect_url=${back}`}
+        className="mt-4 inline-flex min-h-10 items-center rounded-full bg-ink px-5 text-sm text-paper"
+      >
+        Sign in
+      </Link>
+    </div>
+  );
+}
 
 /**
  * How a Claude feature shows a failure. Being signed out isn't an error to the person — it's the
- * next step — so that one becomes a warm invitation to sign in and come straight back here.
+ * next step — so that one becomes an invitation to sign in and come straight back.
  */
 export function LexyErrorNote({ message, className = "" }: { message: string; className?: string }) {
-  const pathname = usePathname();
-
   if (isSignInNeeded(message)) {
-    const back = encodeURIComponent(pathname || "/");
     return (
-      <div className={`rounded-2xl border border-[#EDE8E0] bg-white px-5 py-6 text-center shadow-sm ${className}`}>
-        <p className="font-serif text-lg font-bold text-[#1C1917]">{message}</p>
-        <p className="mx-auto mt-2 max-w-sm text-sm leading-relaxed text-[#6A6360]">
-          Your words, ratings and taste stay with you — on your phone and everywhere else.
-        </p>
-        <Link
-          href={`/sign-in?redirect_url=${back}`}
-          className="mt-5 inline-flex min-h-11 items-center justify-center rounded-full bg-[#1C1917] px-7 text-xs font-semibold uppercase tracking-[0.12em] text-[#F5EFE0] active:opacity-80 sm:hover:bg-[#2A2520]"
-        >
-          Sign in
-        </Link>
-      </div>
+      <Suspense fallback={null}>
+        <SignInInvite message={message} className={className} />
+      </Suspense>
     );
   }
-
   return (
-    <p className={`rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 ${className}`}>{message}</p>
+    <p role="alert" className={`text-sm leading-relaxed text-bad ${className}`}>
+      {message}
+    </p>
   );
 }

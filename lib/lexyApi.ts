@@ -12,16 +12,10 @@ export const LEXY_TASKS = [
   "scribble-rewrite",
   "scribble-ideas",
   "handwriting",
-  "name-feeling",
+  "reverse",
   "sharpen",
   "phrase-ladder",
-  "land-read",
-  "land-rep",
-  "voice-fit",
-  "voice-name",
-  "voice-mirror",
-  "today-recall",
-  "word-game",
+  "recall-check",
 ] as const;
 
 export type LexyTaskName = (typeof LEXY_TASKS)[number];

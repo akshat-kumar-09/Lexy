@@ -1,11 +1,11 @@
 {
   "name": "Lexy",
   "short_name": "Lexy",
-  "description": "Language is the dress of thought. Lexy is your wardrobe — daily metaphors, deep dives, scribbles, and a lexicon that learns you.",
+  "description": "A quiet place to spend time with words. Look up a word, or find the word for what you mean.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#FEFCF8",
-  "theme_color": "#1C1917",
+  "background_color": "#fbf9f4",
+  "theme_color": "#fbf9f4",
   "orientation": "portrait-primary",
   "icons": [
     {

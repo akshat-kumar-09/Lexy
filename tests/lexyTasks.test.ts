@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { isBlockingLexyError, isSignInNeeded, LEXY_TASKS, LexyRequestError, SIGN_IN_NEEDED } from "../lib/lexyApi";
 import { buildLexyTask, type BuiltLexyTask } from "../lib/lexyTasks";
-import { LEXY_COACH_MODEL } from "../lib/model";
+import { LEXY_MODEL, LEXY_SEARCH_MODEL } from "../lib/model";
+import { MAX_QUERY } from "../lib/search";
 
 function built(task: string, input: unknown): BuiltLexyTask {
   const r = buildLexyTask(task, input);
@@ -38,23 +39,17 @@ describe("Lexy's server-side tasks", () => {
       "scribble-rewrite": { text: "Woke early, felt foggy." },
       "scribble-ideas": { text: "Woke early, felt foggy." },
       handwriting: { image: "aGVsbG8=", mediaType: "image/png" },
-      "name-feeling": { text: "I keep starting books and never finishing them." },
+      reverse: { query: "someone who keeps their thoughts locked away" },
       sharpen: { line: "the orbs are not the best looking" },
       "phrase-ladder": { line: "I want Lexy to be a masterpiece.", target: "masterpiece" },
-      "land-read": { who: "My boss", pours: ["I need him to see the scanner saves weeks."] },
-      "land-rep": { who: "My boss", pours: ["The scanner saves weeks."], draft: "Can I show you something?" },
-      "voice-fit": { look: ["wool", "tailored"], moment: "A meal you still remember.", draft: "Dal at my nani's. Too much salt.", traits: [] },
-      "voice-name": { look: ["denim"], traits: [{ name: "Deadpan endings", detail: "x", seen: 2 }], pieces: ["One.", "Two."] },
-      "voice-mirror": { draft: "Dal at my nani's. Too much salt. Nobody said a word." },
-      "today-recall": { items: [{ word: "lucid", definition: "clear", rating: 9.1, sentence: "Her answer was lucid." }] },
-      "word-game": { play: [{ word: "lucid", definition: "clear", part_of_speech: "adjective", rating: 9.1 }], others: ["brisk", "tepid"] },
+      "recall-check": { items: [{ word: "lucid", definition: "clear", rating: 9.1, sentence: "Her answer was lucid." }] },
     };
     for (const task of LEXY_TASKS) {
       const b = built(task, inputs[task]);
       assert.doesNotMatch(JSON.stringify(b), /"temperature"/, task);
-      if (task.startsWith("land-") || task.startsWith("voice-")) {
-        // Coaching someone's expression or voice gets the stronger model and room to think.
-        assert.equal(b.model, LEXY_COACH_MODEL, task);
+      if (task === "reverse") {
+        // Finding the word for a meaning gets the stronger model, with room to think.
+        assert.equal(b.model, LEXY_SEARCH_MODEL, task);
         assert.ok(b.maxTokens > 0 && b.maxTokens <= 8000, task);
       } else {
         assert.ok(b.maxTokens > 0 && b.maxTokens <= 4000, task);
@@ -99,7 +94,7 @@ describe("Lexy's server-side tasks", () => {
     assert.match(refused("sharpen", { line: "   " }), /Write line first/);
     assert.match(refused("sharpen", { line: "x".repeat(1501) }), /longer than Lexy can take/);
     assert.match(refused("scribble-ideas", { text: "x".repeat(12_001) }), /longer than Lexy can take/);
-    assert.match(refused("name-feeling", { text: 7 }), /Write feeling first/);
+    assert.match(refused("reverse", { query: 7 }), /Describe what you're looking for/);
   });
 
   it("reads only real image types and base64", () => {
@@ -117,6 +112,29 @@ describe("Lexy's server-side tasks", () => {
       b.content,
       'Their line:\n"""it was fine"""\n\nWhat they really mean: (not given — infer it from the line)\n\nTone they want: Direct'
     );
+  });
+});
+
+describe("Meaning → word", () => {
+  it("asks the search model for a fixed shape, with the refusal fallback on", () => {
+    const b = built("reverse", { query: "  someone who\n doesn't speak their thoughts  " });
+    assert.equal(b.content, 'What they\'re looking for:\n"""someone who doesn\'t speak their thoughts"""');
+    assert.equal(b.model, LEXY_SEARCH_MODEL);
+    assert.notEqual(b.model, LEXY_MODEL);
+    assert.equal(b.effort, "low");
+    assert.equal(b.output, "json");
+    assert.equal(b.fallback, true);
+    assert.equal(b.cost, 2);
+    const schema = b.schema as { properties: { words: { items: { required: string[] } } }; additionalProperties: boolean };
+    assert.equal(schema.additionalProperties, false);
+    assert.deepEqual([...schema.properties.words.items.required].sort(), ["definition", "fit", "part_of_speech", "pronunciation", "word"]);
+    assert.match(b.system ?? "", /reverse dictionary/i);
+  });
+
+  it("refuses an empty or overlong search", () => {
+    assert.match(refused("reverse", { query: "   " }), /Describe what you're looking for/);
+    assert.match(refused("reverse", { query: "x".repeat(MAX_QUERY + 1) }), /longer than a search can be/);
+    built("reverse", { query: "x".repeat(MAX_QUERY) });
   });
 });
 
