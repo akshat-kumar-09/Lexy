@@ -1,5 +1,5 @@
 /**
- * User-defined “threads” — free-text themes that steer Deep Dive & Metaphors.
+ * User-defined “threads” — free-text themes that steer the words Discover chooses.
  * Legacy preset genres are migrated from localStorage once.
  */
 

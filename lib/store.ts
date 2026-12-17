@@ -168,7 +168,7 @@ export function importLexiconFromUnknown(data: unknown): LexiconData | null {
 export { localTodayISODate as todayISODate };
 
 interface TasteProfileState {
-  /** Free-text themes the user typed — steer Deep Dive & Metaphors */
+  /** Free-text themes the user typed — they steer the words Discover chooses */
   threads: string[];
   /** Add one or several threads (comma/semicolon separated). */
   addThreadsFromInput: (raw: string) => void;

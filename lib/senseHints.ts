@@ -1,7 +1,7 @@
 import type { WordSource } from "@/lib/types";
 
 /**
- * The sense a word was found in (a meaning search, a Discover card, a sharpened line) and where it
+ * The sense a word was found in (a meaning search, a Discover card, a morning page) and where it
  * was found, carried to its page for this visit. The word's story then covers that sense the first
  * time it's written, and a word kept there remembers where it came from.
  */

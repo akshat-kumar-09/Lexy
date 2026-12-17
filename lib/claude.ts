@@ -6,7 +6,6 @@ import {
 } from "@/lib/lexyApi";
 import { lexyFetch } from "@/lib/authFetch";
 import { normalizeRecallCheck, type RecallItem } from "@/lib/recall";
-import { normalizePhraseLadder, type PhraseLadderResult } from "@/lib/phraseLadder";
 import { cleanQuery, normalizeReverse, type ReverseResult } from "@/lib/search";
 import { normalizeGenerated, normalizeJudgement } from "@/lib/speech/engine";
 import type { AreaId, ElevateItem, Judgement, SpeechItem } from "@/lib/speech/types";
@@ -14,13 +13,7 @@ import { clampVocabLevel } from "@/lib/vocabLevels";
 import type {
   DeepDiveResult,
   LexiconWord,
-  MetaphorGridItem,
-  MetaphorGridResponse,
   ScribbleAnalysis,
-  SharpenResult,
-  SharpenSwap,
-  SharpenVersion,
-  SharpenWord,
   TasteGridResponse,
   TasteGridWord,
 } from "@/lib/types";
@@ -82,91 +75,6 @@ export async function analyseScribble(text: string): Promise<ScribbleAnalysis> {
   return { ...rewrite, ...ideas };
 }
 
-function mergeMetaphorSuggestions(batches: MetaphorGridItem[][], excludeSet: Set<string>): MetaphorGridItem[] {
-  const seen = new Set<string>();
-  const out: MetaphorGridItem[] = [];
-  for (const batch of batches) {
-    for (const s of batch) {
-      const k = s.metaphor?.toLowerCase().trim();
-      if (!k || excludeSet.has(k) || seen.has(k)) continue;
-      seen.add(k);
-      out.push(s);
-    }
-  }
-  return out;
-}
-
-/** Four parallel batches of three — the server pins each to its own concrete domain. */
-const METAPHOR_GRID_BATCHES = 4;
-
-/**
- * Exactly 12 metaphors for the grid — same rhythm as Deep Dive's 25-word grid, fewer cells.
- * Uses four parallel requests (3 each), each pinned to a different concrete domain, so
- * latency tracks the slowest call and the set doesn't collapse into one register.
- *
- * `onBatch`, if given, fires as soon as each parallel completion lands (and again for the
- * fallback fill, if needed) so the UI can paint results as they arrive instead of waiting
- * for the whole grid.
- */
-export async function generateMetaphorGrid(
-  lexicon: Record<string, LexiconWord>,
-  explorationThreads: string[] = [],
-  excludeMetaphors: string[] = [],
-  onBatch?: (items: MetaphorGridItem[]) => void
-): Promise<MetaphorGridResponse> {
-  const known = Object.keys(lexicon).slice(0, 40);
-  const excludeSet = new Set(excludeMetaphors.map((m) => m.toLowerCase().trim()).filter(Boolean));
-  const shared = { known, threads: explorationThreads, exclude: [...excludeSet].slice(0, 120) };
-
-  const dispatched = new Set<string>();
-  function emit(items: MetaphorGridItem[]) {
-    if (!onBatch) return;
-    const fresh = items.filter((s) => {
-      const k = s.metaphor?.toLowerCase().trim();
-      if (!k || excludeSet.has(k) || dispatched.has(k)) return false;
-      dispatched.add(k);
-      return true;
-    });
-    if (fresh.length) onBatch(fresh);
-  }
-
-  const batches = await Promise.all(
-    Array.from({ length: METAPHOR_GRID_BATCHES }, (_, batch) =>
-      runTask<MetaphorGridResponse>("metaphor-batch", { ...shared, batch })
-        .then((r) => {
-          emit(Array.isArray(r?.suggestions) ? r.suggestions : []);
-          return r;
-        })
-        .catch(skipUnlessBlocking({ suggestions: [] as MetaphorGridItem[] }))
-    )
-  );
-
-  const suggestions = mergeMetaphorSuggestions(
-    batches.map((b) => (Array.isArray(b?.suggestions) ? b.suggestions : [])),
-    excludeSet
-  );
-
-  if (suggestions.length < 12) {
-    const fill = await runTask<MetaphorGridResponse>("metaphor-fill", {
-      ...shared,
-      need: 12 - suggestions.length,
-      have: suggestions.map((s) => s.metaphor),
-    }).catch(skipUnlessBlocking({ suggestions: [] as MetaphorGridItem[] }));
-    const fillItems = Array.isArray(fill?.suggestions) ? fill.suggestions : [];
-    emit(fillItems);
-    for (const s of fillItems) {
-      if (suggestions.length >= 12) break;
-      const k = s.metaphor?.toLowerCase().trim();
-      if (k && !excludeSet.has(k) && !suggestions.some((x) => x.metaphor.toLowerCase() === k)) {
-        suggestions.push(s);
-      }
-    }
-  }
-
-  return { suggestions: suggestions.slice(0, 12) };
-}
-
-/** What the server needs to know about their taste: each word and its rating. */
 function lexiconRows(lexicon: Record<string, LexiconWord>) {
   return Object.values(lexicon).map((w) => ({ word: w.word, rating: w.rating }));
 }
@@ -333,91 +241,6 @@ export function normalizeDeepDiveResult(raw: DeepDiveResult): DeepDiveResult {
     pronunciation_source: raw.pronunciation_source?.trim() || "Oxford English Dictionary",
     level: clampVocabLevel(raw.level),
   };
-}
-
-export interface SharpenInput {
-  line: string;
-  /** What they really mean — optional. */
-  intent?: string;
-  /** The tone they want — optional; their own if empty. */
-  tone?: string;
-}
-
-const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
-
-/** Keep only well-formed parts of a Sharpen reply; the line's own vague phrases must really be in it. */
-export function normalizeSharpenResult(raw: unknown, line: string): SharpenResult {
-  const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
-  const lowerLine = line.toLowerCase();
-
-  const vague = (Array.isArray(o.vague) ? o.vague : [])
-    .map((v) => {
-      const r = (v ?? {}) as Record<string, unknown>;
-      return { phrase: str(r.phrase), why: str(r.why) };
-    })
-    .filter((v) => v.phrase && lowerLine.includes(v.phrase.toLowerCase()))
-    .slice(0, 4);
-
-  const versions: SharpenVersion[] = (Array.isArray(o.versions) ? o.versions : [])
-    .map((v) => {
-      const r = (v ?? {}) as Record<string, unknown>;
-      const swaps: SharpenSwap[] = (Array.isArray(r.swaps) ? r.swaps : [])
-        .map((s) => {
-          const w = (s ?? {}) as Record<string, unknown>;
-          return { from: str(w.from), to: str(w.to), why: str(w.why) };
-        })
-        .filter((s) => s.from && s.to);
-      return { tone: str(r.tone) || "Sharper", text: str(r.text), swaps };
-    })
-    .filter((v) => v.text)
-    .slice(0, 3);
-
-  const seen = new Set<string>();
-  const words: SharpenWord[] = [];
-  for (const w of Array.isArray(o.words) ? o.words : []) {
-    const r = (w ?? {}) as Record<string, unknown>;
-    const word = str(r.word);
-    if (!word || seen.has(word.toLowerCase())) continue;
-    seen.add(word.toLowerCase());
-    words.push({
-      word,
-      pronunciation: str(r.pronunciation),
-      part_of_speech: str(r.part_of_speech),
-      definition: str(r.definition),
-      why: str(r.why),
-    });
-    if (words.length >= 5) break;
-  }
-
-  return { intent: str(o.intent), vague, versions, words };
-}
-
-/**
- * Sharpen: their best attempt at a line → the same thought in exact words, in three registers.
- */
-export async function sharpenLine(input: SharpenInput): Promise<SharpenResult> {
-  const line = input.line.trim();
-  const raw = await runTask<unknown>("sharpen", {
-    line,
-    intent: input.intent?.trim() ?? "",
-    tone: input.tone?.trim() ?? "",
-  });
-  const result = normalizeSharpenResult(raw, line);
-  if (!result.versions.length) throw new Error("Lexy couldn't sharpen that one — try adding what you mean.");
-  return result;
-}
-
-/**
- * Turn a phrase: the words they tapped in their line (or the whole line, if it's short and
- * nothing was tapped) → substitutes from subtle to Shakespearean.
- */
-export async function findPhraseLadder(line: string, target: string): Promise<PhraseLadderResult> {
-  const l = line.trim();
-  const t = target.replace(/\s+/g, " ").trim();
-  const raw = await runTask<unknown>("phrase-ladder", { line: l, target: t });
-  const result = normalizePhraseLadder(raw, l, t);
-  if (!result.rungs.length) throw new Error("Lexy couldn't find substitutes for that — try tapping fewer words.");
-  return result;
 }
 
 /**

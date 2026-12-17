@@ -1,6 +1,6 @@
 "use client";
 
-import { DiscoverNav } from "@/components/DiscoverNav";
+import { DiscoverTuning } from "@/components/DiscoverTuning";
 import { LexyErrorNote } from "@/components/LexyErrorNote";
 import { PageTitle, Waiting, btnQuiet } from "@/components/ui";
 import { generateTasteGrid, generateTasteReplacements } from "@/lib/claude";
@@ -110,7 +110,7 @@ export function DiscoverWords() {
       <PageTitle lede="Words chosen for your taste. Open one to read it, and rate it to keep it — each rating tunes what comes next.">
         Discover
       </PageTitle>
-      <DiscoverNav current="words" />
+      <DiscoverTuning />
 
       {error && <LexyErrorNote message={error} className="mb-8" />}
 

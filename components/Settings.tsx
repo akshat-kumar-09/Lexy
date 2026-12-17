@@ -50,7 +50,7 @@ export function Settings() {
       <PageTitle>Settings</PageTitle>
 
       <Section id="interests" title="What you're drawn to">
-        <p className={`mb-5 ${note}`}>Name a few themes in your own words. Discover leans toward them for words and metaphors.</p>
+        <p className={`mb-5 ${note}`}>Name a few themes in your own words. Discover leans toward them when it chooses words for you.</p>
         <Interests />
       </Section>
 

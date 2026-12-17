@@ -1,4 +1,4 @@
-/** Local calendar date (YYYY-MM-DD) — daily metaphors reset at the user's midnight, not UTC. */
+/** Local calendar date (YYYY-MM-DD) — the day turns at the user's midnight, not UTC. */
 export function todayISODate(): string {
   const d = new Date();
   const y = d.getFullYear();

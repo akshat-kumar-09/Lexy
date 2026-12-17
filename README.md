@@ -5,7 +5,7 @@ A quiet place to spend time with words (Next.js). Look up a word, or describe wh
 - **Search** (`/`): both ways. Type a word to open its page, or describe a meaning (“someone who keeps their thoughts locked away”) to get the words for it, closest first (*reticent*, *taciturn*, *guarded*…).
 - **Word page** (`/word/[word]`): the meaning, how it's used, where it came from, and its kin. Rate it to keep it.
 - **Words** (`/words`): everything you've kept.
-- **Discover** (`/discover`): words, and twelve metaphors a day, chosen for your taste.
+- **Discover** (`/discover`): words chosen for your taste. Rate them to keep them, and each rating tunes what comes next.
 - **Play** (`/play`): short games for everyday speech, so you get more apt day by day.
   - **A round a day:** eight games built for you. Games you've played come back for review, new ones come from the area you're working on, plus one of your kept words. Each round ends with a line to say better, typed or spoken.
   - **Ten areas:** Beyond very, Exact verbs, Naming feelings, Disagreeing gracefully, Praise and thanks, Asking and declining, Words people mix up, Fillers and padding, Linking ideas, and Small talk with grace. Each has a short primer to study, and a status that moves from Learning to Steady to Fluent.
@@ -13,7 +13,8 @@ A quiet place to spend time with words (Next.js). Look up a word, or describe wh
   - **A phrase to carry:** each daily round ends with a phrase to use in real conversation. The next day Lexy asks whether you did.
   - **Progress in words:** how the week went compared with the week before. There are no streaks to keep.
   - **Fresh rounds:** once you've learned most of an area, Lexy can write new games for it.
-  - The older tools are linked from Play too: Recall (your words come back to be used in a sentence), Sharpen a line, Turn a phrase, and Morning page (`/practice/…`).
+  - Two more ways to practise are linked from Play: Recall (your words come back to be used in a sentence) and Morning page, for writing freely (`/practice/…`).
+  - **Signed in, progress follows you:** Play progress is saved to your account and merged across devices, so a round started on your phone can be finished on your laptop.
 
 Sign in with [Clerk](https://clerk.com) to sync your words. The app runs on a single shared Anthropic key set by whoever deploys it, so no user ever needs a key of their own.
 
@@ -61,6 +62,8 @@ npm test
 ## Data & privacy
 
 - **Your words (signed in):** stored per Clerk user in your Postgres database.
-- **Recall sentences and Play progress:** kept on the device only, never synced. The microphone in Play uses the browser's own speech recognition, and only where the browser offers it.
+- **Recall sentences:** kept on the device only, never synced.
+- **Play progress (signed in):** saved per Clerk user in your Postgres database (`speech_progress`), merged with each device's copy so two devices never undo each other. Signed out, it stays on the device.
+- **Microphone in Play:** uses the browser's own speech recognition, only where the browser offers it.
 - **Claude key:** set on the server, never sent to the browser. The browser calls Lexy's own `/api/lexy` and `/api/word-story` routes; prompts live on the server.
 - **Exports:** in Settings, download your words as text or as a backup, and merge in or restore a backup.

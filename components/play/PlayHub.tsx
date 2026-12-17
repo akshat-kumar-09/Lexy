@@ -15,8 +15,6 @@ import { useMemo, useState } from "react";
 
 const TOOLS = [
   { href: "/practice/recall", name: "Recall", line: "A few of your words come back, to be used in a sentence of your own." },
-  { href: "/practice/sharpen", name: "Sharpen a line", line: "Your best attempt at a line, said exactly, in your own voice." },
-  { href: "/practice/phrase", name: "Turn a phrase", line: "Swap a worn phrase for a fresher one, from subtle to Shakespearean." },
   { href: "/practice/write", name: "Morning page", line: "Write freely and find the words that fit what you meant." },
 ];
 

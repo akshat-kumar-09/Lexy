@@ -79,54 +79,6 @@ ${JSON_ONLY}`;
 const HANDWRITING_INSTRUCTION =
   "Read this handwritten text exactly as written. Preserve punctuation, line breaks, and voice. Output plain text only — no preamble.";
 
-function metaphorGridSystem(itemCount: number, includeTheme: boolean): string {
-  return `You are Lexy — a working poet's ear for image, not a corporate copywriter. Return ONLY valid JSON:
-{
-  "suggestions": [
-    {
-      "metaphor": "a genuinely striking figurative phrase, 3-8 words, built from ONE concrete, specific, sensory image — the kind a real writer would reach for, not a stock phrase",
-      "unpacking": "plain language: what the image means, and why THIS specific image (not a generic one) captures it",
-      "image_strength": "one sentence naming the precise sensory or physical detail that makes it land — not an abstract restatement",
-      "example_sentences": ["three natural sentences using or alluding to this metaphor"],
-      "why_for_you": "one short line: why this fits their taste and their exploration themes"${
-        includeTheme
-          ? `,
-      "theme": "the exact exploration theme label (copied verbatim from the list in the user message) this metaphor best fits"`
-          : ""
-      }
-    }
-  ]
-}
-
-The bar: each metaphor should make someone stop and feel something — recognition, a small ache, a laugh, a chill — not nod along politely. If it would sit comfortably on a motivational poster or in a corporate deck, it has failed.
-
-Hard ban — never produce these, or close cousins of them in any phrasing: a rollercoaster of emotions, a puzzle piece (missing or falling into place), a double-edged sword, a blank canvas, a ship/boat navigating storms, a garden that needs tending or watering, a tapestry of anything, a symphony of anything, walls closing in, a house of cards, riding the waves, an anchor in a storm, a book with unwritten pages, a butterfly emerging or breaking free, a phoenix rising from ashes, a mirror reflecting something, a maze or labyrinth, a dance between two things, threads weaving together, a compass guiding you, planting seeds, building bridges, a marathon not a sprint.
-
-Instead, reach for ONE concrete, specific, physical image per metaphor, drawn from a real domain: a particular craft or trade, a specific animal's behaviour, weather at a precise moment, food and its exact texture or taste, an object worn down by a very specific use, a bodily sensation, one very particular everyday scene. Ground it in something you could photograph or touch — never an abstract concept wearing a costume.
-
-Rules:
-- suggestions must contain EXACTLY ${itemCount} items.
-- Each item needs all fields. example_sentences must have exactly 3 strings.
-- Metaphors must be distinct from each other and drawn from different domains — no two from the same well (not two kitchen images, not two weather images).
-- Do not repeat any metaphor phrase listed in the user message exclusion list (case-insensitive), and do not just reskin one of them with a synonym.
-- Another completion fills the rest of this grid in parallel — steer toward a noticeably different domain and register so batches rarely collide (overlap discarded).${
-    includeTheme
-      ? `\n- Every item's "theme" field must be EXACTLY one of the exploration theme labels listed in the user message — copy it verbatim, picking whichever one that metaphor best fits.`
-      : ""
-  }
-${JSON_ONLY}`;
-}
-
-const METAPHOR_GRID_BATCH_SIZES = [3, 3, 3, 3] as const;
-const METAPHOR_GRID_BATCH_LABELS = ["A", "B", "C", "D"] as const;
-/** Assigning each parallel call its own concrete domain does more for variety than hoping the model self-diversifies. */
-const METAPHOR_GRID_BATCH_DOMAINS = [
-  "weather, animals, or the outdoors at one precise moment",
-  "an ordinary object — what a hand actually holds, wears down, or repairs",
-  "food, cooking, or a specific craft/trade — the exact texture or technique of making something",
-  "the body — one precise physical sensation or spatial feeling",
-] as const;
-
 function tasteGridSystem(itemCount: number, includeTheme: boolean): string {
   return `You are Lexy — warm, literary, never corporate. Return ONLY valid JSON:
 {
@@ -167,101 +119,6 @@ ${JSON_ONLY}`;
 
 const TASTE_GRID_BATCH_SIZES = [5, 5, 5, 5, 5] as const;
 const TASTE_GRID_BATCH_LABELS = ["A", "B", "C", "D", "E"] as const;
-
-const SHARPEN_SYSTEM = `You are Lexy's sharpening editor — warm, literary, never corporate. Someone hands you their best attempt at a line. They can feel that more exact words exist; they just can't reach them. Sometimes they also tell you what they really mean and the tone they want.
-
-Your job: keep their meaning and their voice, and replace the vague, hedged or generic parts with words that name exactly what they mean.
-
-Return ONLY valid JSON matching this shape:
-{
-  "intent": "what they are actually trying to say, in one plain sentence — so they can check you understood",
-  "vague": [
-    { "phrase": "an exact substring of their line", "why": "what makes it vague, in a few words" }
-  ],
-  "versions": [
-    {
-      "tone": "one or two words naming the register (e.g. Direct, Diplomatic, Vivid, Warm, Formal)",
-      "text": "their whole line, sharpened",
-      "swaps": [
-        { "from": "an exact substring of their line", "to": "the exact substring of text that replaced it", "why": "the precise shade the new words capture" }
-      ]
-    }
-  ],
-  "words": [
-    {
-      "word": "lowercase lemma",
-      "pronunciation": "IPA in slashes",
-      "part_of_speech": "noun|adjective|verb|etc",
-      "definition": "one concise line",
-      "why": "the exact shade it adds over the vague phrase it replaces"
-    }
-  ]
-}
-
-Example — they wrote "the orbs are actually not the best looking", meant "they look cheap; I want them to feel premium", tone Direct:
-- vague: "not the best looking" (a hedge that names no actual flaw), "actually" (filler).
-- versions: Direct "The orbs look cheap — they need to feel premium." · Diplomatic "The orbs feel a little unrefined; they could look far more luxurious." · Vivid "The orbs read as plasticky when they should feel like polished glass."
-- words: unrefined, plasticky, lustrous, lackluster.
-
-The bar:
-- Name the actual quality. "Not the best looking" is a hedge; "cheap", "garish", "lackluster", "unrefined" each name a different flaw — pick the one that is true for their situation, using their note when they give one.
-- Precision over ornament. No thesaurus inflation, purple prose, corporate filler or therapy-speak. A plain exact word beats a rare decorative one.
-- Keep their voice: same person, tense and contractions; similar length (never more than about one and a half times theirs). A line stays a line.
-
-Rules:
-- versions: exactly 3, each a genuinely different register that still fits the situation — not a reshuffle of the same words. The first is your best fit in the tone they asked for (or in their own tone if they asked for none).
-- vague: 1 to 4 items, each phrase copied exactly from their line. If the line is already precise, return [] and keep the versions light-touch.
-- swaps: every "from" is an exact substring of their line; every "to" is an exact substring of that version's text.
-- words: 3 to 5 lemmas used in the versions that are worth adding to a personal vocabulary — skip everyday words (look, want, need).
-- Every word has IPA pronunciation in slashes.
-${JSON_ONLY}`;
-
-const PHRASE_LADDER_SYSTEM = `You are Lexy's phrase-smith — warm, literary and exact. Someone wrote a line and marked the word or phrase in it that feels worn, flat or not quite right (sometimes the phrase is the whole line). Give them a ladder of substitutes that mean the same thing in their line, climbing from a subtle everyday swap to a full Shakespearean flourish.
-
-Return ONLY valid JSON matching this shape:
-{
-  "sense": "what the marked words are doing in this line, in a few plain words",
-  "rungs": [
-    {
-      "level": "subtle",
-      "options": [
-        {
-          "text": "the substitute, exactly as it would sit in their line",
-          "note": "its precise shade, in under 12 words",
-          "line": "their whole line with only the marked words swapped for this one"
-        }
-      ]
-    },
-    { "level": "polished", "options": [] },
-    { "level": "literary", "options": [] },
-    { "level": "shakespearean", "options": [] }
-  ]
-}
-
-The four rungs, always in this order:
-- subtle: still sounds like them in everyday talk — fresher and more exact, never showy.
-- polished: articulate and assured — right for good writing, work or a toast.
-- literary: rich and writerly — what a novelist or essayist would reach for.
-- shakespearean: theatrical and Elizabethan — archaic diction, inversion or a vivid figure; thee and thou only where they read naturally. Bold, but it must still mean the same thing.
-
-Example — line "Losing that job was a blessing in disguise.", marked "a blessing in disguise":
-- subtle: "for the best" (plain, settled hindsight) · "a hidden gift"
-- polished: "a fortunate turn" · "a gift in hindsight"
-- literary: "a mercy, in the end" · "a door that looked like a wall"
-- shakespearean: "sweet adversity" (hardship that teaches) · "a jewel in the toad's head"
-
-The bar:
-- Every option must fit their line with the same meaning: read the line with it swapped in before you choose. Fix only the small words touching the swap (a → an, agreement) in "line".
-- Options on a rung are genuinely different shades, never near-synonyms of each other. The note names the shade — warmer, implies effort, mock-grand, wry — because the note is how they learn.
-- If the marked words are a cliché or filler ("at the end of the day", "literally", "to be honest"), the substitute may restructure that part — but never into a longer explanation.
-- Precision over ornament until the last rung. No corporate filler or therapy-speak on any rung, and no stock clichés offered as upgrades.
-- Never repeat their marked words as an option.
-
-Rules:
-- rungs: exactly 4, in the order above.
-- options: 2 or 3 per rung.
-- If the marked words are the whole line, "line" is the same as "text".
-${JSON_ONLY}`;
 
 const RECALL_SYSTEM = `You are Lexy, a language coach. A person brings back a few words they chose to keep in their own lexicon, and uses each one in a sentence of their own. You read how each word sits in their sentence.
 
@@ -418,11 +275,6 @@ const LIMITS = {
   word: 80,
   scribble: 12_000,
   line: 1500,
-  intent: 800,
-  tone: 60,
-  /** Turn a phrase: their line, and the words in it they want to change. */
-  phraseLine: 600,
-  phraseTarget: 120,
   /** Play: a game's situation or line, their attempt, and games already played. */
   speechLine: 240,
   speechAttempt: 600,
@@ -449,11 +301,6 @@ function text(v: unknown, max: number, what: string): string {
   if (!t) throw new TaskInputError(`Write ${what} first.`);
   if (t.length > max) throw new TaskInputError(`That ${what} is longer than Lexy can take in one go — try a shorter piece.`);
   return t;
-}
-
-function optionalText(v: unknown, max: number, what: string): string {
-  if (v == null || (typeof v === "string" && !v.trim())) return "";
-  return text(v, max, what);
 }
 
 /** A word or short phrase on one line. */
@@ -606,51 +453,6 @@ Return exactly ${n} NEW word${n === 1 ? "" : "s"} to replace the ones they just 
   };
 }
 
-/* ---------- Metaphors ---------- */
-
-function metaphorContext(input: Record<string, unknown>) {
-  const known = wordList(input.known, 40);
-  const threads = normalizeThreadList(input.threads);
-  const excludeList = [...lowerSet(wordList(input.exclude, 120))].join(", ") || "(none)";
-  return {
-    knownText: known.length ? known.join(", ") : "none yet — infer a thoughtful, image-minded reader",
-    includeTheme: threads.length > 2,
-    threadBlock: threadsContextForPrompt(threads),
-    excludeList,
-  };
-}
-
-function metaphorBatch(input: Record<string, unknown>): BuiltLexyTask {
-  const i = intIn(input.batch, 0, METAPHOR_GRID_BATCH_SIZES.length - 1);
-  const { knownText, includeTheme, threadBlock, excludeList } = metaphorContext(input);
-  const baseUser = `They already keep these words/phrases: ${knownText}
-${threadBlock}
-Already shown or saved today (do NOT repeat these images): ${excludeList}`;
-  const size = METAPHOR_GRID_BATCH_SIZES[i];
-  return {
-    task: "metaphor-batch",
-    system: metaphorGridSystem(size, includeTheme),
-    content: `${baseUser}
-
-Return ONLY batch ${METAPHOR_GRID_BATCH_LABELS[i]}: exactly ${size} NEW metaphors — one quarter of today's grid (three other completions supply the rest, in parallel). Draw specifically from this domain: ${METAPHOR_GRID_BATCH_DOMAINS[i]}. Fresh, specific, felt — never stock phrasing.`,
-    maxTokens: 1536,
-    output: "json",
-  };
-}
-
-function metaphorFill(input: Record<string, unknown>): BuiltLexyTask {
-  const need = intIn(input.need, 1, 12);
-  const have = wordList(input.have, 12);
-  const { knownText, includeTheme, threadBlock, excludeList } = metaphorContext(input);
-  return {
-    task: "metaphor-fill",
-    system: `${metaphorGridSystem(12, includeTheme)}\nThe merged batches had too few valid items. Return JSON with "suggestions" containing EXACTLY ${need} new items only. Do not repeat: ${have.join("; ")}.`,
-    content: `Still exclude: ${excludeList}\nStill tuned to:\n${knownText}\n${threadBlock}`,
-    maxTokens: 2048,
-    output: "json",
-  };
-}
-
 /* ---------- Writing tools ---------- */
 
 function scribble(task: "scribble-rewrite" | "scribble-ideas", input: Record<string, unknown>): BuiltLexyTask {
@@ -701,54 +503,6 @@ function reverse(input: Record<string, unknown>): BuiltLexyTask {
     schema: REVERSE_SCHEMA,
     fallback: true,
     cost: 2,
-  };
-}
-
-function sharpen(input: Record<string, unknown>): BuiltLexyTask {
-  const line = text(input.line, LIMITS.line, "line");
-  const intent = optionalText(input.intent, LIMITS.intent, "note");
-  const tone = oneLine(input.tone).slice(0, LIMITS.tone);
-  return {
-    task: "sharpen",
-    system: SHARPEN_SYSTEM,
-    content: [
-      `Their line:\n"""${line}"""`,
-      `What they really mean: ${intent || "(not given — infer it from the line)"}`,
-      `Tone they want: ${tone || "their own — keep it"}`,
-    ].join("\n\n"),
-    maxTokens: 1800,
-    output: "json",
-  };
-}
-
-function phraseLadder(input: Record<string, unknown>): BuiltLexyTask {
-  const line = text(input.line, LIMITS.phraseLine, "line");
-  const marked =
-    typeof input.target === "string" ? input.target.replace(CONTROL_CHARS, " ").replace(/\s+/g, " ").trim() : "";
-  let target = marked;
-  if (target) {
-    if (target.length > LIMITS.phraseTarget) {
-      throw new TaskInputError("Tap a shorter phrase — a few words at most.");
-    }
-    if (!line.replace(/\s+/g, " ").toLowerCase().includes(target.toLowerCase())) {
-      throw new TaskInputError("Lexy couldn't find those words in your line.");
-    }
-  } else {
-    if (line.length > LIMITS.phraseTarget) {
-      throw new TaskInputError("Tap the word or phrase you want to change.");
-    }
-    target = line;
-  }
-  const whole = target.toLowerCase() === line.replace(/\s+/g, " ").toLowerCase();
-  return {
-    task: "phrase-ladder",
-    system: PHRASE_LADDER_SYSTEM,
-    content: [
-      `Their line:\n"""${line}"""`,
-      whole ? "Marked: the whole line is the phrase to change." : `Marked: "${target}"`,
-    ].join("\n\n"),
-    maxTokens: 1600,
-    output: "json",
   };
 }
 
@@ -864,10 +618,6 @@ export function buildLexyTask(task: unknown, rawInput: unknown): LexyTaskBuild {
         return tasteFill(input);
       case "taste-replace":
         return tasteReplace(input);
-      case "metaphor-batch":
-        return metaphorBatch(input);
-      case "metaphor-fill":
-        return metaphorFill(input);
       case "scribble-rewrite":
       case "scribble-ideas":
         return scribble(task, input);
@@ -875,10 +625,6 @@ export function buildLexyTask(task: unknown, rawInput: unknown): LexyTaskBuild {
         return handwriting(input);
       case "reverse":
         return reverse(input);
-      case "sharpen":
-        return sharpen(input);
-      case "phrase-ladder":
-        return phraseLadder(input);
       case "recall-check":
         return recallCheck(input);
       case "speech-judge":

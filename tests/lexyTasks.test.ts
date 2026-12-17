@@ -28,7 +28,13 @@ describe("Lexy's server-side tasks", () => {
   it("only runs tasks it knows", () => {
     assert.equal(refused("chat", { messages: [] }), "Unknown task.");
     assert.equal(refused(undefined, {}), "Unknown task.");
-    refused("sharpen", "not an object");
+    refused("reverse", "not an object");
+  });
+
+  it("no longer runs the tasks of pages Lexy has let go", () => {
+    for (const gone of ["metaphor-batch", "metaphor-fill", "sharpen", "phrase-ladder"]) {
+      assert.equal(refused(gone, { line: "it was fine", batch: 0 }), "Unknown task.", gone);
+    }
   });
 
   it("builds every task with a fixed length and no sampling settings", () => {
@@ -36,14 +42,10 @@ describe("Lexy's server-side tasks", () => {
       "taste-batch": { lexicon, threads: [], batch: 0 },
       "taste-fill": { lexicon, need: 3, have: ["lucid"] },
       "taste-replace": { lexicon, count: 1, keepOut: ["lucid"] },
-      "metaphor-batch": { known: ["affluence"], exclude: [], batch: 3 },
-      "metaphor-fill": { need: 2, have: [] },
       "scribble-rewrite": { text: "Woke early, felt foggy." },
       "scribble-ideas": { text: "Woke early, felt foggy." },
       handwriting: { image: "aGVsbG8=", mediaType: "image/png" },
       reverse: { query: "someone who keeps their thoughts locked away" },
-      sharpen: { line: "the orbs are not the best looking" },
-      "phrase-ladder": { line: "I want Lexy to be a masterpiece.", target: "masterpiece" },
       "recall-check": { items: [{ word: "lucid", definition: "clear", rating: 9.1, sentence: "Her answer was lucid." }] },
       "speech-judge": { area: "praise", context: "A colleague stayed late", plain: "Thanks for staying.", attempt: "I'm grateful you stayed." },
       "speech-round": { area: "verbs", avoid: [] },
@@ -65,7 +67,6 @@ describe("Lexy's server-side tasks", () => {
   it("refuses batch numbers outside the grid", () => {
     refused("taste-batch", { lexicon, batch: 5 });
     refused("taste-batch", { lexicon, batch: 1.5 });
-    refused("metaphor-batch", { batch: 4 });
     refused("taste-replace", { count: 9 });
     refused("taste-fill", { need: 0 });
   });
@@ -95,8 +96,7 @@ describe("Lexy's server-side tasks", () => {
   });
 
   it("refuses text that's empty or too long", () => {
-    assert.match(refused("sharpen", { line: "   " }), /Write line first/);
-    assert.match(refused("sharpen", { line: "x".repeat(1501) }), /longer than Lexy can take/);
+    assert.match(refused("scribble-rewrite", { text: "   " }), /Write scribble first/);
     assert.match(refused("scribble-ideas", { text: "x".repeat(12_001) }), /longer than Lexy can take/);
     assert.match(refused("reverse", { query: 7 }), /Describe what you're looking for/);
   });
@@ -108,14 +108,6 @@ describe("Lexy's server-side tasks", () => {
     const b = built("handwriting", { image: "aGVs\nbG8=", mediaType: "image/jpeg" });
     assert.equal(b.output, "text");
     assert.ok(Array.isArray(b.content));
-  });
-
-  it("keeps the sharpen prompt the same shape as before", () => {
-    const b = built("sharpen", { line: "it was fine", tone: "Direct" });
-    assert.equal(
-      b.content,
-      'Their line:\n"""it was fine"""\n\nWhat they really mean: (not given — infer it from the line)\n\nTone they want: Direct'
-    );
   });
 });
 
@@ -180,26 +172,6 @@ describe("Play", () => {
     assert.doesNotMatch(String(b.content), /- game 19\n/);
     assert.match(b.system ?? "", /FIRST option is the right answer/);
     refused("speech-round", { area: "nope" });
-  });
-});
-
-describe("Turn a phrase", () => {
-  it("marks the tapped words in the line", () => {
-    const b = built("phrase-ladder", { line: "I want Lexy to be a masterpiece.", target: "  masterpiece " });
-    assert.equal(b.content, 'Their line:\n"""I want Lexy to be a masterpiece."""\n\nMarked: "masterpiece"');
-    assert.match(b.system ?? "", /shakespearean/);
-  });
-
-  it("treats a short line with nothing tapped as the phrase itself", () => {
-    const b = built("phrase-ladder", { line: "it is what it is" });
-    assert.match(String(b.content), /the whole line is the phrase to change/);
-  });
-
-  it("refuses words that aren't in the line, or a long line with nothing tapped", () => {
-    assert.match(refused("phrase-ladder", { line: "Time flies.", target: "masterpiece" }), /couldn't find those words/);
-    assert.match(refused("phrase-ladder", { line: "word ".repeat(40) }), /Tap the word or phrase/);
-    assert.match(refused("phrase-ladder", { line: "x".repeat(601), target: "x" }), /longer than Lexy can take/);
-    assert.match(refused("phrase-ladder", { line: "a ".repeat(200), target: "a ".repeat(70) }), /shorter phrase/);
   });
 });
 
