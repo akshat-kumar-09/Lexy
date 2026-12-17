@@ -37,3 +37,11 @@ CREATE TABLE IF NOT EXISTS lexy_usage (
   calls INT NOT NULL DEFAULT 0,
   PRIMARY KEY (subject, day)
 );
+
+-- Play progress (games, days, rounds, carried phrases), one merged copy per Clerk user.
+-- /api/speech also creates this on first use, so running it here is optional.
+CREATE TABLE IF NOT EXISTS speech_progress (
+  user_id TEXT PRIMARY KEY,
+  payload JSONB NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

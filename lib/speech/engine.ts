@@ -5,6 +5,7 @@ import { itemId, seededShuffle } from "@/lib/speech/hash";
 import type {
   AreaId,
   ChooseItem,
+  DayTally,
   ElevateItem,
   ItemStat,
   Judgement,
@@ -369,11 +370,7 @@ export function normalizeGenerated(raw: unknown, area: AreaId): SpeechItem[] {
 
 // ── How it's going ────────────────────────────────────────────
 
-export interface DayTally {
-  answered: number;
-  right: number;
-  close: number;
-}
+export type { DayTally } from "@/lib/speech/types";
 
 export interface WeekSummary {
   answered: number;

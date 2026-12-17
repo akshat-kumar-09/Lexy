@@ -101,3 +101,42 @@ export interface Judgement {
   /** Their line, refined — their idea and voice kept. */
   polished: string;
 }
+
+/** A round in progress or done: the day's round, or a round of one area. */
+export interface RoundSession {
+  date: string;
+  /** Absent for the day's round. */
+  area?: AreaId;
+  ids: string[];
+  results: Record<string, Result>;
+  at: number;
+  done: boolean;
+}
+
+/** The phrase taken from a daily round into the day. */
+export interface Carry {
+  date: string;
+  phrase: string;
+  /** Whether it came up in real conversation — null until they say. */
+  used: boolean | null;
+}
+
+/** How one day of Play went. */
+export interface DayTally {
+  answered: number;
+  right: number;
+  close: number;
+}
+
+/** Everything Play remembers, kept on the device and, when signed in, on the account. */
+export interface SpeechProgress {
+  stats: Record<string, ItemStat>;
+  days: Record<string, DayTally>;
+  daily: RoundSession | null;
+  free: RoundSession | null;
+  /** Fresh games Lexy wrote, by area. */
+  extra: Partial<Record<AreaId, SpeechItem[]>>;
+  carry: Carry | null;
+  /** How many carried phrases they've used out loud. */
+  carried: number;
+}

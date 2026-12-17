@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { DM_Sans, Newsreader } from "next/font/google";
 import { AppShell } from "@/components/AppShell";
 import { LexiconCloudSync } from "@/components/LexiconCloudSync";
+import { SpeechCloudSync } from "@/components/SpeechCloudSync";
 import { Providers } from "@/components/Providers";
 import { RegisterSW } from "@/components/RegisterSW";
 import "./globals.css";
@@ -51,6 +52,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
           <RegisterSW />
           <AppShell>{children}</AppShell>
           <LexiconCloudSync />
+          <SpeechCloudSync />
         </Providers>
       </body>
     </html>

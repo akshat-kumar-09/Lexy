@@ -1,8 +1,9 @@
 "use client";
 
 import { BANK } from "@/lib/speech/bank";
-import { nextStat, type DayTally } from "@/lib/speech/engine";
-import type { AreaId, ItemStat, Result, SpeechItem } from "@/lib/speech/types";
+import { nextStat } from "@/lib/speech/engine";
+import { KEEP_DAYS, MAX_EXTRA } from "@/lib/speech/sync";
+import type { AreaId, Result, RoundSession, SpeechItem, SpeechProgress } from "@/lib/speech/types";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
@@ -11,44 +12,21 @@ import { createJSONStorage, persist } from "zustand/middleware";
  * in progress, and the phrase you're carrying into today.
  */
 
-export interface RoundSession {
-  date: string;
-  /** Absent for the day's round. */
-  area?: AreaId;
-  ids: string[];
-  results: Record<string, Result>;
-  at: number;
-  done: boolean;
-}
-
-export interface Carry {
-  date: string;
-  phrase: string;
-  /** Whether it came up in real conversation — null until they say. */
-  used: boolean | null;
-}
+export type { Carry, RoundSession, SpeechProgress } from "@/lib/speech/types";
 
 export type RoundKind = "daily" | "free";
 
-interface SpeechState {
-  stats: Record<string, ItemStat>;
-  days: Record<string, DayTally>;
-  daily: RoundSession | null;
-  free: RoundSession | null;
-  /** Fresh games Lexy wrote, by area. */
-  extra: Partial<Record<AreaId, SpeechItem[]>>;
-  carry: Carry | null;
-  /** How many carried phrases they've used out loud. */
-  carried: number;
+interface SpeechState extends SpeechProgress {
   start: (kind: RoundKind, session: Omit<RoundSession, "results" | "at" | "done">) => void;
   answer: (kind: RoundKind, id: string, result: Result, today: string) => void;
   advance: (kind: RoundKind) => void;
   finish: (kind: RoundKind, carry: string | null) => void;
   answerCarry: (used: boolean) => void;
   addExtra: (area: AreaId, items: SpeechItem[]) => void;
+  /** Take in progress merged with the account's (see lib/speech/sync.ts). */
+  replaceProgress: (p: SpeechProgress) => void;
 }
 
-const KEEP_DAYS = 120;
 
 export const useSpeech = create<SpeechState>()(
   persist(
@@ -101,17 +79,23 @@ export const useSpeech = create<SpeechState>()(
         set((st) => {
           const have = st.extra[area] ?? [];
           const ids = new Set(have.map((i) => i.id));
-          return { extra: { ...st.extra, [area]: [...have, ...items.filter((i) => !ids.has(i.id))].slice(-120) } };
+          return { extra: { ...st.extra, [area]: [...have, ...items.filter((i) => !ids.has(i.id))].slice(-MAX_EXTRA) } };
         }),
+      replaceProgress: (p) => set(progressOf(p)),
     }),
     {
       name: "lexy-speech",
       version: 1,
       storage: createJSONStorage(() => localStorage),
-      partialize: (s) => ({ stats: s.stats, days: s.days, daily: s.daily, free: s.free, extra: s.extra, carry: s.carry, carried: s.carried }),
+      partialize: (s) => progressOf(s),
     }
   )
 );
+
+/** Just the progress, without the actions: what's saved and synced. */
+export function progressOf(s: SpeechProgress): SpeechProgress {
+  return { stats: s.stats, days: s.days, daily: s.daily, free: s.free, extra: s.extra, carry: s.carry, carried: s.carried };
+}
 
 /** Every game there is: the hand-written bank and what Lexy has written since. */
 export function allItems(extra: Partial<Record<AreaId, SpeechItem[]>>): SpeechItem[] {
