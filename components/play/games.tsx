@@ -17,7 +17,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
  * The games of Play. Each shows one item, takes one answer, and then explains it. `done` is the
  * answer already given (a round picked up again later), shown as the solution.
  */
-interface GameProps<T> {
+export interface GameProps<T> {
   item: T;
   done?: Result;
   onAnswer: (result: Result) => void;
@@ -25,8 +25,8 @@ interface GameProps<T> {
 
 const isWord = (s: string) => /^[a-z][a-z'-]*$/i.test(s.trim());
 
-function Feedback({ result, children }: { result: Result; children: React.ReactNode }) {
-  const head = result === "right" ? "Apt." : result === "close" ? "Nearly." : "Not quite.";
+export function Feedback({ result, head: said, children }: { result: Result; head?: string; children: React.ReactNode }) {
+  const head = said ?? (result === "right" ? "Apt." : result === "close" ? "Nearly." : "Not quite.");
   const tone = result === "right" ? "text-good" : result === "close" ? "text-warn" : "text-bad";
   return (
     <div className="mt-8" role="status">
@@ -37,7 +37,7 @@ function Feedback({ result, children }: { result: Result; children: React.ReactN
 }
 
 /** Number keys pick an option, as long as nobody's typing. */
-function useNumberKeys(count: number, onPick: (i: number) => void, active: boolean) {
+export function useNumberKeys(count: number, onPick: (i: number) => void, active: boolean) {
   useEffect(() => {
     if (!active) return;
     function onKey(e: KeyboardEvent) {
@@ -55,18 +55,20 @@ function useNumberKeys(count: number, onPick: (i: number) => void, active: boole
   }, [count, onPick, active]);
 }
 
-type OptionState = "idle" | "answer" | "missed" | "rest";
+export type OptionState = "idle" | "answer" | "missed" | "rest";
 
-function Option({
+export function Option({
   n,
   state,
   serif,
+  answerLabel = "Apt",
   onClick,
   children,
 }: {
   n: number;
   state: OptionState;
   serif?: boolean;
+  answerLabel?: string;
   onClick: () => void;
   children: React.ReactNode;
 }) {
@@ -89,7 +91,7 @@ function Option({
     >
       <span className="w-4 shrink-0 font-sans text-[12px] tabular-nums text-muted">{n}</span>
       <span className="min-w-0 flex-1">{children}</span>
-      {state === "answer" && <span className="shrink-0 font-sans text-[12px] text-good">Apt</span>}
+      {state === "answer" && <span className="shrink-0 font-sans text-[12px] text-good">{answerLabel}</span>}
       {state === "missed" && <span className="shrink-0 font-sans text-[12px] text-bad">Your pick</span>}
     </button>
   );
@@ -332,7 +334,7 @@ export function MendGame({ item, done, onAnswer }: GameProps<MendItem>) {
   );
 }
 
-/* ---------- Say it better ---------- */
+/* ---------- Say it in your own words ---------- */
 
 const VERDICT_TONE: Record<Verdict, string> = {
   elegant: "text-good",
@@ -341,12 +343,12 @@ const VERDICT_TONE: Record<Verdict, string> = {
   not_yet: "text-bad",
 };
 
-function ModelLines({ item, title = "Ways to say it" }: { item: ElevateItem; title?: string }) {
+function ModelLines({ lines, title }: { lines: string[]; title: string }) {
   return (
     <div className="mt-8">
       <Label as="h3">{title}</Label>
       <ul className="mt-2 space-y-1">
-        {item.models.map((m) => (
+        {lines.map((m) => (
           <li key={m} className="flex items-center gap-1">
             <span className="font-serif text-[17px] leading-snug text-ink">“{m}”</span>
             <PronounceButton word={m} label="Hear it" />
@@ -359,10 +361,42 @@ function ModelLines({ item, title = "Ways to say it" }: { item: ElevateItem; tit
 
 type Phase = "write" | "judging" | "judged" | "compare" | "shown";
 
-export function ElevateGame({ item, done, onAnswer }: GameProps<ElevateItem>) {
+/**
+ * A game where they say something of their own, aloud or typed, and Lexy reads it. Without Lexy
+ * (signed out, or a hiccup) they compare their line with good ones and rate it themselves.
+ */
+export function LineGame<J extends Judgement>({
+  done,
+  onAnswer,
+  children,
+  ask,
+  models,
+  modelsTitle,
+  otherModelsTitle,
+  labels,
+  judge,
+  afterNote,
+  signInTo,
+  shownNote,
+}: {
+  done?: Result;
+  onAnswer: (result: Result) => void;
+  /** The situation, above the ask. */
+  children: React.ReactNode;
+  ask: string;
+  models: string[];
+  modelsTitle: string;
+  otherModelsTitle: string;
+  labels: Record<Verdict, string>;
+  judge: (attempt: string) => Promise<J>;
+  afterNote?: (j: J) => React.ReactNode;
+  /** Where sign-in brings them back to. */
+  signInTo: string;
+  shownNote: string;
+}) {
   const [line, setLine] = useState("");
   const [phase, setPhase] = useState<Phase>(done ? "shown" : "write");
-  const [judgement, setJudgement] = useState<Judgement | null>(null);
+  const [judgement, setJudgement] = useState<J | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [rated, setRated] = useState<Result | undefined>(done);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -379,7 +413,7 @@ export function ElevateGame({ item, done, onAnswer }: GameProps<ElevateItem>) {
     setPhase("judging");
     setProblem(null);
     try {
-      const j = await judgeLine(item, attempt);
+      const j = await judge(attempt);
       setJudgement(j);
       setPhase("judged");
       const r = verdictResult(j.verdict);
@@ -409,9 +443,8 @@ export function ElevateGame({ item, done, onAnswer }: GameProps<ElevateItem>) {
 
   return (
     <div>
-      <p className="max-w-prose text-[15px] leading-relaxed text-muted">{item.context}</p>
-      <p className="mt-3 font-serif text-[1.55rem] leading-snug text-ink">“{item.plain}”</p>
-      <p className="mt-6 text-[15px] text-ink-soft">Say it better: apt, exact, and natural to say aloud.</p>
+      {children}
+      <p className="mt-6 text-[15px] text-ink-soft">{ask}</p>
 
       {phase === "write" && (
         <form
@@ -474,15 +507,16 @@ export function ElevateGame({ item, done, onAnswer }: GameProps<ElevateItem>) {
 
       {phase === "judged" && judgement && (
         <div className="mt-8" role="status">
-          <p className={`text-sm font-medium ${VERDICT_TONE[judgement.verdict]}`}>{VERDICT_LABEL[judgement.verdict]}.</p>
+          <p className={`text-sm font-medium ${VERDICT_TONE[judgement.verdict]}`}>{labels[judgement.verdict]}.</p>
           {judgement.note && <p className="mt-1 max-w-prose text-[15px] leading-relaxed text-ink-soft">{judgement.note}</p>}
+          {afterNote?.(judgement)}
           {polishedDiffers && (
             <div className="mt-5">
               <Label as="h3">Polished</Label>
               <p className="mt-1 font-serif text-[17px] leading-snug text-ink">“{judgement.polished}”</p>
             </div>
           )}
-          <ModelLines item={item} title="Other ways to say it" />
+          <ModelLines lines={models} title={otherModelsTitle} />
         </div>
       )}
 
@@ -490,7 +524,7 @@ export function ElevateGame({ item, done, onAnswer }: GameProps<ElevateItem>) {
         <div className="mt-8">
           {problem && isSignInNeeded(problem) ? (
             <p className="text-sm leading-relaxed text-muted">
-              <Link href="/sign-in?redirect_url=%2Fplay" className="text-ink underline underline-offset-4">
+              <Link href={`/sign-in?redirect_url=${encodeURIComponent(signInTo)}`} className="text-ink underline underline-offset-4">
                 Sign in
               </Link>{" "}
               and Lexy will read your lines for you. For now, compare yours with these.
@@ -498,7 +532,7 @@ export function ElevateGame({ item, done, onAnswer }: GameProps<ElevateItem>) {
           ) : (
             problem && <LexyErrorNote message={`${problem} Compare yours with these for now.`} />
           )}
-          <ModelLines item={item} />
+          <ModelLines lines={models} title={modelsTitle} />
           <p className="mt-8 text-[15px] text-ink-soft">How does yours compare?</p>
           <div className="mt-3 flex flex-wrap gap-2">
             <button type="button" className={btnQuiet} onClick={() => rate("right")}>
@@ -516,12 +550,33 @@ export function ElevateGame({ item, done, onAnswer }: GameProps<ElevateItem>) {
 
       {phase === "shown" && (
         <>
-          {rated === "wrong" && !line.trim() && (
-            <p className="mt-8 text-sm text-muted">Read them aloud once. Next time it’s yours to say.</p>
-          )}
-          <ModelLines item={item} />
+          {rated === "wrong" && !line.trim() && <p className="mt-8 text-sm text-muted">{shownNote}</p>}
+          <ModelLines lines={models} title={modelsTitle} />
         </>
       )}
     </div>
+  );
+}
+
+/* ---------- Say it better ---------- */
+
+export function ElevateGame({ item, done, onAnswer }: GameProps<ElevateItem>) {
+  const judge = useCallback((attempt: string) => judgeLine(item, attempt), [item]);
+  return (
+    <LineGame
+      done={done}
+      onAnswer={onAnswer}
+      ask="Say it better: apt, exact, and natural to say aloud."
+      models={item.models}
+      modelsTitle="Ways to say it"
+      otherModelsTitle="Other ways to say it"
+      labels={VERDICT_LABEL}
+      judge={judge}
+      signInTo="/play"
+      shownNote="Read them aloud once. Next time it’s yours to say."
+    >
+      <p className="max-w-prose text-[15px] leading-relaxed text-muted">{item.context}</p>
+      <p className="mt-3 font-serif text-[1.55rem] leading-snug text-ink">“{item.plain}”</p>
+    </LineGame>
   );
 }

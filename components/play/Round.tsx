@@ -44,7 +44,7 @@ function newRound(kind: RoundKind, today: string, words: LexiconWord[], area?: A
 }
 
 /** Quiet marks for the round: how each answer went, and where you are. */
-function Marks({ session }: { session: RoundSession }) {
+export function Marks({ session }: { session: RoundSession }) {
   return (
     <div className="mt-3 flex gap-1" aria-hidden>
       {session.ids.map((id, i) => {

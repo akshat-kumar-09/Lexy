@@ -5,6 +5,8 @@ import {
   type LexyTaskName,
 } from "@/lib/lexyApi";
 import { lexyFetch } from "@/lib/authFetch";
+import { normalizePreJudgement } from "@/lib/presuasion/engine";
+import type { OpenItem, PreJudgement } from "@/lib/presuasion/types";
 import { normalizeRecallCheck, type RecallItem } from "@/lib/recall";
 import { cleanQuery, normalizeReverse, type ReverseResult } from "@/lib/search";
 import { normalizeGenerated, normalizeJudgement } from "@/lib/speech/engine";
@@ -280,6 +282,13 @@ export async function judgeLine(item: ElevateItem, attempt: string): Promise<Jud
     attempt: line,
   });
   return normalizeJudgement(raw, line);
+}
+
+/** Pre-suasion: Lexy reads their opening for a situation (the server looks the situation up). */
+export async function judgeOpening(item: OpenItem, attempt: string): Promise<PreJudgement> {
+  const line = attempt.replace(/\s+/g, " ").trim();
+  const raw = await runTask<unknown>("presuasion-judge", { id: item.id, attempt: line });
+  return normalizePreJudgement(raw, line);
 }
 
 /** A fresh round for an area, written away from the games already played there. */

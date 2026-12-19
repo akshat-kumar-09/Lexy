@@ -1,3 +1,4 @@
+import { isWorldId } from "@/lib/presuasion/ideas";
 import { AREA_IDS, isAreaId } from "@/lib/speech/areas";
 import { TOP_BOX, normalizeGenerated } from "@/lib/speech/engine";
 import type {
@@ -26,7 +27,7 @@ const MAX_STATS = 6000;
 const MAX_ROUND = 24;
 const MAX_ID = 120;
 
-export const EMPTY_PROGRESS: SpeechProgress = { stats: {}, days: {}, daily: null, free: null, extra: {}, carry: null, carried: 0 };
+export const EMPTY_PROGRESS: SpeechProgress = { stats: {}, days: {}, daily: null, free: null, pre: null, extra: {}, carry: null, carried: 0 };
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -85,6 +86,7 @@ function session(v: unknown): RoundSession | null {
     done: o.done === true,
   };
   if (isAreaId(o.area)) s.area = o.area;
+  if (isWorldId(o.world)) s.world = o.world;
   return s;
 }
 
@@ -147,6 +149,7 @@ export function normalizeProgress(raw: unknown): SpeechProgress {
     days: keepRecentDays(days),
     daily: session(o.daily),
     free: session(o.free),
+    pre: session(o.pre),
     extra,
     carry: carryOf(o.carry),
     carried: int(o.carried, 0, 1_000_000) ?? 0,
@@ -203,6 +206,7 @@ export function mergeProgress(a: SpeechProgress, b: SpeechProgress): SpeechProgr
     days: keepRecentDays(days),
     daily: laterSession(a.daily, b.daily),
     free: laterSession(a.free, b.free),
+    pre: laterSession(a.pre, b.pre),
     extra,
     carry: laterCarry(a.carry, b.carry),
     carried: Math.max(a.carried, b.carried),

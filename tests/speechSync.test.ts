@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { preBankFor } from "../lib/presuasion/bank";
 import { bankFor } from "../lib/speech/bank";
 import { nextStat, normalizeGenerated } from "../lib/speech/engine";
 import { EMPTY_PROGRESS, KEEP_DAYS, mergeProgress, normalizeProgress, sameProgress, syncPlan } from "../lib/speech/sync";
@@ -7,6 +8,7 @@ import type { SpeechProgress } from "../lib/speech/types";
 
 const today = "2026-12-17";
 const [g1, g2, g3] = bankFor("praise").map((i) => i.id);
+const [p1, p2] = preBankFor("love").map((i) => i.id);
 
 const fresh = normalizeGenerated(
   {
@@ -76,6 +78,28 @@ describe("reading Play progress from anywhere", () => {
     const p = normalizeProgress({ days });
     assert.equal(Object.keys(p.days).length, KEEP_DAYS);
     assert.ok(!("2026-01-01" in p.days));
+  });
+});
+
+describe("Pre-suasion rounds", () => {
+  it("are kept with their world, and a world Lexy doesn't know is dropped", () => {
+    const p = normalizeProgress({
+      stats: { [p1]: nextStat(undefined, "right", today) },
+      pre: { date: today, world: "love", ids: [p1, p2], results: { [p1]: "right" }, at: 1, done: false },
+    });
+    assert.deepEqual(p.pre, { date: today, world: "love", ids: [p1, p2], results: { [p1]: "right" }, at: 1, done: false });
+    assert.equal(p.stats[p1].box, 2);
+    const odd = normalizeProgress({ pre: { date: today, world: "space", ids: [p1], results: {}, at: 0, done: false } });
+    assert.equal(odd.pre?.world, undefined);
+    assert.equal(normalizeProgress({ pre: { date: today, ids: [], results: {}, at: 0, done: false } }).pre, null);
+  });
+
+  it("combine like the other rounds: the one that's gone further wins", () => {
+    const a = progress({ pre: { date: today, ids: [p1, p2], results: { [p1]: "right" }, at: 1, done: false } });
+    const b = progress({ pre: { date: today, ids: [p1, p2], results: {}, at: 0, done: false } });
+    assert.deepEqual(mergeProgress(a, b).pre, a.pre);
+    assert.deepEqual(mergeProgress(b, a).pre, a.pre);
+    assert.deepEqual(mergeProgress(EMPTY_PROGRESS, a).pre, a.pre);
   });
 });
 

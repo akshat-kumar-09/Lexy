@@ -2,11 +2,12 @@
 
 import { Label, PageTitle, Waiting, btn, btnQuiet, textBtn } from "@/components/ui";
 import { NOT_FOR_ME_BELOW } from "@/lib/lexyCopy";
+import { PRE_BANK } from "@/lib/presuasion/bank";
 import { daysBetween } from "@/lib/recall";
 import { useRecall } from "@/lib/recallStore";
 import { AREAS, areaOf } from "@/lib/speech/areas";
 import { BANK } from "@/lib/speech/bank";
-import { ROUND_SIZE, STATUS_LABEL, areaProgress, focusArea, weekSummary } from "@/lib/speech/engine";
+import { LEARNED_BOX, ROUND_SIZE, STATUS_LABEL, areaProgress, focusArea, weekSummary } from "@/lib/speech/engine";
 import { allItems, useSpeech } from "@/lib/speech/store";
 import { todayISODate, useLexicon } from "@/lib/store";
 import { useHydrated } from "@/lib/useHydrated";
@@ -70,11 +71,12 @@ function CarryCheck() {
 
 /**
  * Play: games for everyday speech. One round a day, built from what's due and the area you're
- * working on; ten areas to study and master; a phrase to carry; and how the week went, in words.
+ * working on; ten areas to study and master; Pre-suasion, for the moment before a hard
+ * conversation; a phrase to carry; and how the week went, in words.
  */
 export function PlayHub() {
   const hydrated = useHydrated();
-  const { stats, days, daily, extra, carry, carried } = useSpeech();
+  const { stats, days, daily, pre, extra, carry, carried } = useSpeech();
   const lexicon = useLexicon((s) => s.words);
   const recall = useRecall((s) => s.session);
   const today = todayISODate();
@@ -112,6 +114,10 @@ export function PlayHub() {
   }
   if (fluent) weekLines.push(`Fluent in ${plural(fluent, "area")} of ${AREAS.length}.`);
   if (carried) weekLines.push(`${plural(carried, "phrase")} carried into real conversation.`);
+
+  const preLearned = PRE_BANK.filter((i) => (stats[i.id]?.box ?? 0) >= LEARNED_BOX).length;
+  const preNote =
+    pre?.date === today && !pre.done ? "Round in progress" : preLearned ? `${preLearned} of ${PRE_BANK.length} learned` : "New";
 
   const keptBefore = Object.values(lexicon).filter((w) => w.rating >= NOT_FOR_ME_BELOW && (w.added ?? "").slice(0, 10) < today).length;
   const recallNote = recall?.date === today && recall.done ? "Done for today" : keptBefore ? "Words waiting" : "";
@@ -167,6 +173,19 @@ export function PlayHub() {
           </>
         )}
       </section>
+
+      <Link
+        href="/play/presuasion"
+        className="group mt-4 block rounded-2xl border border-line px-6 py-5 transition-colors hover:border-muted"
+      >
+        <span className="flex items-baseline justify-between gap-4">
+          <span className="font-serif text-[1.3rem] leading-snug text-ink group-hover:text-accent">Pre-suasion</span>
+          <span className="shrink-0 text-[13px] text-muted">{preNote}</span>
+        </span>
+        <span className="mt-1 block text-[14px] leading-relaxed text-muted">
+          Tricky moments at work, with friends, in love and in public. Before the hard conversation, how would you begin?
+        </span>
+      </Link>
 
       {weekLines.length > 0 && <p className="mt-8 max-w-prose text-[15px] leading-relaxed text-muted">{weekLines.join(" ")}</p>}
 

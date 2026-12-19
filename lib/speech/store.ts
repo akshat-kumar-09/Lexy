@@ -8,13 +8,13 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
 /**
- * Play lives on this device: where each game sits in its review, how each day went, the rounds
- * in progress, and the phrase you're carrying into today.
+ * Play lives on this device: where each game sits in its review (Pre-suasion's situations
+ * included), how each day went, the rounds in progress, and the phrase you're carrying into today.
  */
 
 export type { Carry, RoundSession, SpeechProgress } from "@/lib/speech/types";
 
-export type RoundKind = "daily" | "free";
+export type RoundKind = "daily" | "free" | "pre";
 
 interface SpeechState extends SpeechProgress {
   start: (kind: RoundKind, session: Omit<RoundSession, "results" | "at" | "done">) => void;
@@ -35,6 +35,7 @@ export const useSpeech = create<SpeechState>()(
       days: {},
       daily: null,
       free: null,
+      pre: null,
       extra: {},
       carry: null,
       carried: 0,
@@ -94,7 +95,7 @@ export const useSpeech = create<SpeechState>()(
 
 /** Just the progress, without the actions: what's saved and synced. */
 export function progressOf(s: SpeechProgress): SpeechProgress {
-  return { stats: s.stats, days: s.days, daily: s.daily, free: s.free, extra: s.extra, carry: s.carry, carried: s.carried };
+  return { stats: s.stats, days: s.days, daily: s.daily, free: s.free, pre: s.pre, extra: s.extra, carry: s.carry, carried: s.carried };
 }
 
 /** Every game there is: the hand-written bank and what Lexy has written since. */

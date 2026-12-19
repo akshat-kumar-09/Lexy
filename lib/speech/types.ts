@@ -1,3 +1,5 @@
+import type { WorldId } from "@/lib/presuasion/types";
+
 /**
  * Play: short games for everyday speech. Shared by the server and the browser, so nothing here
  * touches either.
@@ -102,11 +104,13 @@ export interface Judgement {
   polished: string;
 }
 
-/** A round in progress or done: the day's round, or a round of one area. */
+/** A round in progress or done: the day's round, a round of one area, or a round of Pre-suasion. */
 export interface RoundSession {
   date: string;
   /** Absent for the day's round. */
   area?: AreaId;
+  /** Pre-suasion: the world the round keeps to, absent for a mix of all four. */
+  world?: WorldId;
   ids: string[];
   results: Record<string, Result>;
   at: number;
@@ -134,6 +138,8 @@ export interface SpeechProgress {
   days: Record<string, DayTally>;
   daily: RoundSession | null;
   free: RoundSession | null;
+  /** The Pre-suasion round in progress or last done. */
+  pre: RoundSession | null;
   /** Fresh games Lexy wrote, by area. */
   extra: Partial<Record<AreaId, SpeechItem[]>>;
   carry: Carry | null;

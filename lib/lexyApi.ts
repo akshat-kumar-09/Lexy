@@ -14,6 +14,7 @@ export const LEXY_TASKS = [
   "recall-check",
   "speech-judge",
   "speech-round",
+  "presuasion-judge",
 ] as const;
 
 export type LexyTaskName = (typeof LEXY_TASKS)[number];

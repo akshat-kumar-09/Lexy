@@ -13,6 +13,7 @@ A quiet place to spend time with words (Next.js). Look up a word, or describe wh
   - **A phrase to carry:** each daily round ends with a phrase to use in real conversation. The next day Lexy asks whether you did.
   - **Progress in words:** how the week went compared with the week before. There are no streaks to keep.
   - **Fresh rounds:** once you've learned most of an area, Lexy can write new games for it.
+  - **Pre-suasion** (`/play/presuasion`): the moment before a hard conversation. There are 36 tricky situations across four worlds: work and ventures, friendship, love and family, and society. In most you pick the best of a few ways to begin, then see why it works and why the others miss. The last one in each round you open in your own words, and Lexy reads it. Six ideas sit behind a good opening: choose the moment, point the spotlight, start from "we", ask before you tell, lead with your weak spot, and ask for advice. One rule sits over them all: open honestly. Inspired by Robert Cialdini's book *Pre-Suasion*; the situations and wording are Lexy's own (`lib/presuasion/`).
   - Two more ways to practise are linked from Play: Recall (your words come back to be used in a sentence) and Morning page, for writing freely (`/practice/…`).
   - **Signed in, progress follows you:** Play progress is saved to your account and merged across devices, so a round started on your phone can be finished on your laptop.
 
@@ -37,7 +38,7 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000).
 
-Models are set in `lib/model.ts`. Two jobs use the stronger model (`LEXY_DEEP_MODEL`), at low effort, with a fixed answer shape and refusal fallback on: meaning → word search, and Play's spoken-line judging and fresh rounds. Everything else uses the fast model. Play's own games are hand-written (`lib/speech/bank.ts`), so they work instantly, need no sign-in and cost nothing.
+Models are set in `lib/model.ts`. Two jobs use the stronger model (`LEXY_DEEP_MODEL`), at low effort, with a fixed answer shape and refusal fallback on: meaning → word search, and Play's spoken-line judging, Pre-suasion openings and fresh rounds. Everything else uses the fast model. Play's own games and Pre-suasion's situations are hand-written (`lib/speech/bank.ts`, `lib/presuasion/bank.ts`), so they work instantly, need no sign-in and cost nothing.
 
 ## Checks
 
